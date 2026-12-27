@@ -1,0 +1,6 @@
+{
+  "name": "MINI X",
+  "description": "MINI REWARDS. BIG EXPERIENCE. Premium dark luxury mobile rewards application with fractional coin balances, redemption center, 10 user screens, and a full Admin Panel ready for Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

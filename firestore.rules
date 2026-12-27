@@ -1,0 +1,381 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'jsbhaijsbhai8@gmail.com';
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Users collection (PII isolated to owner or admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && incoming().uid == request.auth.uid
+        && incoming().role == 'user'
+        && incoming().availableCoins == 0
+        && incoming().pendingCoins == 0
+        && incoming().lifetimeEarnedCoins == 0
+        && incoming().lifetimeRedeemedCoins == 0
+        && incoming().displayName is string && incoming().displayName.size() <= 100
+        && incoming().email is string && incoming().email.size() <= 180;
+
+      allow update: if isValidId(userId) && (
+        isAdmin() ||
+        (
+          isVerifiedUser()
+          && isOwner(userId)
+          && incoming().uid == existing().uid
+          && incoming().role == existing().role
+          && (
+            // Safe profile/preference & presence update (never changes balances)
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoURL', 'notificationsEnabled',
+              'payoutAlertsEnabled', 'biometricLockEnabled',
+              'isOnline', 'lastActiveAt', 'updatedAt'
+            ]) ||
+            // Daily bonus check-in (strictly bounded single-day credit)
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'availableCoins', 'lifetimeEarnedCoins', 'lastCheckInDate', 'checkInStreak', 'updatedAt'
+              ])
+              && incoming().lastCheckInDate is string
+              && incoming().lastCheckInDate.size() == 10
+              && incoming().lastCheckInDate != existing().lastCheckInDate
+              && incoming().availableCoins >= existing().availableCoins
+              && (incoming().availableCoins - existing().availableCoins) <= 5
+              && (incoming().lifetimeEarnedCoins - existing().lifetimeEarnedCoins) == (incoming().availableCoins - existing().availableCoins)
+            ) ||
+            // Promo code redemption atomic credit (must create promo ledger entry in same transaction)
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'availableCoins', 'lifetimeEarnedCoins', 'updatedAt'
+              ])
+              && incoming().availableCoins > existing().availableCoins
+              && (incoming().availableCoins - existing().availableCoins) <= 50
+              && (incoming().lifetimeEarnedCoins - existing().lifetimeEarnedCoins) == (incoming().availableCoins - existing().availableCoins)
+            ) ||
+            // Redemption submission debit (strictly decreases availableCoins)
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'availableCoins', 'lifetimeRedeemedCoins', 'updatedAt'
+              ])
+              && incoming().availableCoins >= 0
+              && incoming().availableCoins < existing().availableCoins
+              && (existing().availableCoins - incoming().availableCoins) >= 20
+            ) ||
+            // One-time referral code application (cannot change balances or overwrite existing referrer)
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'referredByCode', 'referredByUid', 'updatedAt'
+              ])
+              && (!('referredByCode' in existing()) || existing().referredByCode == '')
+              && incoming().referredByCode is string
+              && incoming().referredByCode.size() >= 3
+              && incoming().referredByCode.size() <= 40
+              && incoming().referredByUid is string
+              && incoming().referredByUid != request.auth.uid
+            )
+          )
+        )
+      );
+
+      allow delete: if isAdmin();
+
+      // Ledger subcollection
+      match /ledger/{entryId} {
+        allow get: if isValidId(userId) && isValidId(entryId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(entryId) && (
+          isAdmin() ||
+          (
+            isVerifiedUser()
+            && isOwner(userId)
+            && incoming().userId == request.auth.uid
+            && incoming().title is string && incoming().title.size() <= 140
+            && incoming().type in ['earned', 'pending', 'redeemed', 'bonus']
+            && incoming().coins is number
+            && incoming().coins >= -10000
+            && incoming().coins <= 50
+          )
+        );
+        allow update, delete: if isAdmin();
+      }
+
+      // Notifications subcollection
+      match /notifications/{notificationId} {
+        allow get: if isValidId(userId) && isValidId(notificationId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(notificationId) && (
+          isAdmin() ||
+          (isVerifiedUser() && isOwner(userId) && incoming().userId == request.auth.uid)
+        );
+        allow update: if isValidId(userId) && isValidId(notificationId) && (
+          isAdmin() ||
+          (
+            isVerifiedUser()
+            && isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])
+            && incoming().isRead is bool
+          )
+        );
+        allow delete: if isAdmin() || isOwner(userId);
+      }
+    }
+
+    // Dynamic Tasks (WB, TG, Copy, App)
+    match /tasks/{taskId} {
+      allow get: if isValidId(taskId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update, delete: if isValidId(taskId) && isAdmin();
+    }
+
+    // Live Task Submissions (WB, TG, Copy, App)
+    match /task_submissions/{submissionId} {
+      allow get: if isValidId(submissionId) && isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isValidId(submissionId)
+        && isVerifiedUser()
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().okayClicked == false
+        && incoming().category in ['wb', 'tg', 'copy', 'app']
+        && incoming().taskId is string && incoming().taskId.size() <= 128
+        && incoming().taskTitle is string && incoming().taskTitle.size() <= 140
+        && incoming().rewardCoins is number && incoming().rewardCoins > 0 && incoming().rewardCoins <= 100
+        && exists(/databases/$(database)/documents/tasks/$(incoming().taskId))
+        && incoming().rewardCoins == get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.rewardCoins;
+
+      allow update: if isValidId(submissionId) && (
+        isAdmin() ||
+        (
+          isVerifiedUser()
+          && existing().userId == request.auth.uid
+          && existing().status == 'pending'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['okayClicked', 'okayClickedAt', 'updatedAt'])
+          && incoming().okayClicked == true
+        )
+      );
+
+      allow delete: if isValidId(submissionId) && isAdmin();
+    }
+
+    // Promo Codes (users can get by exact code ID, only admins can list all codes)
+    match /promo_codes/{codeId} {
+      allow get: if isValidId(codeId) && isSignedIn();
+      allow list: if isAdmin();
+      allow create, delete: if isValidId(codeId) && isAdmin();
+      allow update: if isValidId(codeId) && (
+        isAdmin() ||
+        (
+          isVerifiedUser()
+          && existing().isEnabled == true
+          && incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'updatedAt'])
+          && incoming().usedCount == existing().usedCount + 1
+          && existing().usedCount < existing().usageLimit
+        )
+      );
+    }
+
+    // Promo Redemption Records (prevents duplicate claims per user)
+    match /promo_redemptions/{redemptionId} {
+      allow get: if isValidId(redemptionId) && isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(redemptionId)
+        && isVerifiedUser()
+        && incoming().userId == request.auth.uid
+        && incoming().codeId is string && incoming().codeId.size() <= 40
+        && exists(/databases/$(database)/documents/promo_codes/$(incoming().codeId))
+        && get(/databases/$(database)/documents/promo_codes/$(incoming().codeId)).data.isEnabled == true
+        && incoming().rewardCoins == get(/databases/$(database)/documents/promo_codes/$(incoming().codeId)).data.rewardCoins;
+      allow update, delete: if isValidId(redemptionId) && isAdmin();
+    }
+
+    // Redeem Options
+    match /redeem_options/{optionId} {
+      allow get: if isValidId(optionId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update, delete: if isValidId(optionId) && isAdmin();
+    }
+
+    // Redemption Requests
+    match /redemption_requests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(requestId)
+        && isVerifiedUser()
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().coinsDebited is number && incoming().coinsDebited >= 20
+        && incoming().recipient is string && incoming().recipient.size() >= 3 && incoming().recipient.size() <= 180;
+      allow update, delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // Repeatable 5-step live WB & TG sessions
+    match /live_sessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(sessionId)
+        && isVerifiedUser()
+        && incoming().userId == request.auth.uid
+        && incoming().category in ['wb', 'tg']
+        && incoming().stage == 'awaiting_code'
+        && incoming().status == 'active'
+        && incoming().rewardCoins is number && incoming().rewardCoins > 0 && incoming().rewardCoins <= 100
+        && incoming().mobileNumber is string && incoming().mobileNumber.size() <= 20;
+      allow update: if isValidId(sessionId) && (
+        isAdmin() ||
+        (
+          isVerifiedUser()
+          && existing().userId == request.auth.uid
+          && existing().status == 'active'
+          && (
+            (
+              existing().stage == 'code_sent'
+              && incoming().stage == 'awaiting_number_msg'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'userSubmittedCodeAt', 'updatedAt'])
+            ) ||
+            (
+              existing().stage == 'number_msg_sent'
+              && incoming().stage == 'awaiting_approval'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'userSubmittedFinalAt', 'updatedAt'])
+            )
+          )
+        )
+      );
+      allow delete: if isValidId(sessionId) && isAdmin();
+    }
+
+    // Referral code lookup registry (no PII exposed; get by exact code ID only)
+    match /referral_codes/{codeId} {
+      allow get: if isValidId(codeId) && isSignedIn();
+      allow list: if isAdmin();
+      allow create: if isValidId(codeId)
+        && isVerifiedUser()
+        && incoming().ownerUid == request.auth.uid
+        && incoming().code == codeId
+        && incoming().ownerName is string
+        && incoming().ownerName.size() <= 100;
+      allow update, delete: if isAdmin();
+    }
+
+    // Referral records (doc ID == friendUid so each user can only apply one code ever)
+    match /referrals/{referralId} {
+      allow get: if isValidId(referralId) && isSignedIn() && (
+        existing().friendUid == request.auth.uid || existing().referrerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.referrerUid == request.auth.uid || resource.data.friendUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(referralId)
+        && isVerifiedUser()
+        && referralId == request.auth.uid
+        && incoming().friendUid == request.auth.uid
+        && incoming().referrerUid is string
+        && incoming().referrerUid != request.auth.uid
+        && incoming().referrerCode is string
+        && incoming().referrerCode.size() >= 3
+        && incoming().referrerCode.size() <= 40
+        && incoming().status == 'joined'
+        && incoming().rewardCoins is number
+        && incoming().rewardCoins >= 0
+        && incoming().rewardCoins <= 50
+        && exists(/databases/$(database)/documents/referral_codes/$(incoming().referrerCode))
+        && get(/databases/$(database)/documents/referral_codes/$(incoming().referrerCode)).data.ownerUid == incoming().referrerUid;
+      allow update, delete: if isAdmin();
+    }
+
+    // App Settings (WB/TG schedule timers, Daily Bonus config, coin rate)
+    match /settings/{docId} {
+      allow get: if isValidId(docId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update, delete: if isValidId(docId) && isAdmin();
+    }
+
+    // Real-time Admin Task & Payout Alerts (verified users can create, only admin can read/manage)
+    match /admin_alerts/{alertId} {
+      allow list: if isAdmin();
+      allow get, update, delete: if isValidId(alertId) && isAdmin();
+      allow create: if isValidId(alertId)
+        && isVerifiedUser()
+        && incoming().senderUid == request.auth.uid
+        && incoming().isRead == false
+        && incoming().type in [
+          'wb_started', 'tg_started',
+          'wb_code_done', 'tg_code_done',
+          'wb_final_submit', 'tg_final_submit',
+          'task_submitted', 'payout_requested'
+        ]
+        && incoming().category in ['wb', 'tg', 'copy', 'app', 'payout']
+        && incoming().title is string && incoming().title.size() >= 2 && incoming().title.size() <= 140
+        && incoming().message is string && incoming().message.size() >= 2 && incoming().message.size() <= 500;
+    }
+
+    // Mobile Push Notification Registrations & FCM Tokens (owner or admin only)
+    match /push_tokens/{tokenId} {
+      allow get: if isValidId(tokenId) && isSignedIn() && (tokenId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(tokenId)
+        && isVerifiedUser()
+        && tokenId == request.auth.uid
+        && incoming().uid == request.auth.uid
+        && incoming().email is string && incoming().email.size() <= 180
+        && incoming().permission in ['granted', 'default', 'denied', 'unsupported'];
+      allow update: if isValidId(tokenId)
+        && isVerifiedUser()
+        && tokenId == request.auth.uid
+        && incoming().uid == request.auth.uid
+        && incoming().uid == existing().uid;
+      allow delete: if isValidId(tokenId) && (isOwner(tokenId) || isAdmin());
+    }
+  }
+}
+

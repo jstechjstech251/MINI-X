@@ -1,0 +1,182 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Authenticated MINI X member profile and fractional coin balances.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 180 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "referralCode": { "type": "string", "maxLength": 24 },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "tier": { "type": "string", "enum": ["Member", "Preferred", "Black"] },
+        "availableCoins": { "type": "number" },
+        "pendingCoins": { "type": "number" },
+        "lifetimeEarnedCoins": { "type": "number" },
+        "lifetimeRedeemedCoins": { "type": "number" },
+        "lastCheckInDate": { "type": "string", "maxLength": 16 },
+        "checkInStreak": { "type": "integer" },
+        "notificationsEnabled": { "type": "boolean" },
+        "payoutAlertsEnabled": { "type": "boolean" },
+        "biometricLockEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["uid", "displayName", "email", "referralCode", "role", "availableCoins"]
+    },
+    "Task": {
+      "title": "Dynamic Reward Task",
+      "description": "Admin-managed WB, TG, Copy, App, or general reward task.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 140 },
+        "subtitle": { "type": "string", "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "instructions": { "type": "string", "maxLength": 2500 },
+        "category": { "type": "string", "enum": ["wb", "tg", "copy", "app", "quick", "survey", "offer", "referral"] },
+        "appSubType": { "type": "string", "maxLength": 60 },
+        "appName": { "type": "string", "maxLength": 100 },
+        "downloadUrl": { "type": "string", "maxLength": 500 },
+        "demoMediaUrl": { "type": "string", "maxLength": 800 },
+        "demoMediaType": { "type": "string", "enum": ["none", "image", "video"] },
+        "copyableText": { "type": "string", "maxLength": 1500 },
+        "rulesText": { "type": "string", "maxLength": 2000 },
+        "proofLabel": { "type": "string", "maxLength": 160 },
+        "requireMobile": { "type": "boolean" },
+        "requireProof": { "type": "boolean" },
+        "rewardCoins": { "type": "number" },
+        "estimatedMinutes": { "type": "integer" },
+        "dailyCap": { "type": "integer" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["title", "category", "rewardCoins", "isActive"]
+    },
+    "TaskSubmission": {
+      "title": "Live Task Submission",
+      "description": "User submission for WB, TG, Copy, or App tasks with real-time admin messaging and approval.",
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string", "maxLength": 128 },
+        "taskTitle": { "type": "string", "maxLength": 140 },
+        "category": { "type": "string", "enum": ["wb", "tg", "copy", "app"] },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 100 },
+        "userEmail": { "type": "string", "maxLength": 180 },
+        "mobileNumber": { "type": "string", "maxLength": 20 },
+        "proofText": { "type": "string", "maxLength": 600 },
+        "rewardCoins": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "okayClicked": { "type": "boolean" },
+        "okayClickedAt": { "type": "string" },
+        "adminMessage": { "type": "string", "maxLength": 1500 },
+        "adminRules": { "type": "string", "maxLength": 2000 },
+        "copyableText": { "type": "string", "maxLength": 1500 },
+        "adminNote": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "reviewedAt": { "type": "string" }
+      },
+      "required": ["taskId", "taskTitle", "category", "userId", "userName", "rewardCoins", "status", "okayClicked"]
+    },
+    "PromoCode": {
+      "title": "Promo Code",
+      "description": "Admin-managed promo code with reward, usage limit, expiry, and Telegram link.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 40 },
+        "rewardCoins": { "type": "number" },
+        "usageLimit": { "type": "integer" },
+        "usedCount": { "type": "integer" },
+        "expiresAt": { "type": "string", "maxLength": 40 },
+        "telegramLink": { "type": "string", "maxLength": 300 },
+        "description": { "type": "string", "maxLength": 300 },
+        "isEnabled": { "type": "boolean" }
+      },
+      "required": ["code", "rewardCoins", "usageLimit", "usedCount", "isEnabled"]
+    },
+    "PromoRedemption": {
+      "title": "Promo Redemption Record",
+      "description": "Immutable record preventing duplicate promo code claims per user.",
+      "type": "object",
+      "properties": {
+        "codeId": { "type": "string", "maxLength": 40 },
+        "code": { "type": "string", "maxLength": 40 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 100 },
+        "userEmail": { "type": "string", "maxLength": 180 },
+        "rewardCoins": { "type": "number" },
+        "redeemedAt": { "type": "string" }
+      },
+      "required": ["codeId", "code", "userId", "rewardCoins"]
+    },
+    "LedgerEntry": {
+      "title": "Wallet Ledger Entry",
+      "description": "Immutable fractional coin credit or debit transaction.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 140 },
+        "subtitle": { "type": "string", "maxLength": 200 },
+        "type": { "type": "string", "enum": ["earned", "pending", "redeemed", "bonus", "rejected"] },
+        "coins": { "type": "number" },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["userId", "title", "type", "coins"]
+    },
+    "RedeemOption": {
+      "title": "Redeem Option",
+      "description": "Configurable payout channel.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 80 },
+        "shortLabel": { "type": "string", "maxLength": 40 },
+        "providerType": { "type": "string", "enum": ["upi", "redeem_code", "amazon", "flipkart", "custom"] },
+        "minCoins": { "type": "number" },
+        "isEnabled": { "type": "boolean" }
+      },
+      "required": ["name", "providerType", "minCoins", "isEnabled"]
+    },
+    "RedemptionRequest": {
+      "title": "Redemption Request",
+      "description": "Member payout request reviewed in Admin Panel.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 100 },
+        "userEmail": { "type": "string", "maxLength": 180 },
+        "optionId": { "type": "string", "maxLength": 80 },
+        "optionName": { "type": "string", "maxLength": 60 },
+        "recipient": { "type": "string", "maxLength": 180 },
+        "amountInr": { "type": "number" },
+        "coinsDebited": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] }
+      },
+      "required": ["userId", "optionId", "recipient", "amountInr", "coinsDebited", "status"]
+    },
+    "TaskConfigSettings": {
+      "title": "App & Task Settings",
+      "description": "Admin-managed WB/TG schedule timers, Daily Bonus rewards, and coin conversion config.",
+      "type": "object",
+      "properties": {
+        "telegramChannelLink": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string" }
+      },
+      "required": []
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": "User", "description": "Private member profile and balance summary." },
+    "/users/{userId}/ledger/{entryId}": { "schema": "LedgerEntry", "description": "Per-user immutable fractional coin ledger." },
+    "/users/{userId}/notifications/{notificationId}": { "schema": "LedgerEntry", "description": "Per-user real-time notifications." },
+    "/tasks/{taskId}": { "schema": "Task", "description": "Dynamic WB, TG, Copy, and App tasks." },
+    "/task_submissions/{submissionId}": { "schema": "TaskSubmission", "description": "Live user submissions with real-time admin messaging." },
+    "/promo_codes/{codeId}": { "schema": "PromoCode", "description": "Promo codes configured by admin." },
+    "/promo_redemptions/{redemptionId}": { "schema": "PromoRedemption", "description": "Immutable promo redemption log." },
+    "/redeem_options/{optionId}": { "schema": "RedeemOption", "description": "Configurable payout channels." },
+    "/redemption_requests/{requestId}": { "schema": "RedemptionRequest", "description": "Member payout queue." },
+    "/settings/{docId}": { "schema": "TaskConfigSettings", "description": "WB/TG schedule timers, Daily Bonus config, coin rate." }
+  }
+}
