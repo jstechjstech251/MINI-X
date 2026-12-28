@@ -48,7 +48,7 @@ jobs:
 
       - name: Install Capacitor, Firebase Native Auth & sync Android project
         run: |
-          npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor-firebase/authentication@7
+          npm install --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor-firebase/authentication@7
           if [ ! -d "android" ]; then
             npx cap add android
           fi
@@ -189,11 +189,20 @@ jobs:
             echo "Copied google-services.json from repository root to android/app/google-services.json."
           elif [ -f "android/app/google-services.json" ]; then
             echo "Using existing android/app/google-services.json."
-          elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
-            echo "google-services.json added from GitHub Secret."
           else
-            echo "google-services.json not found yet (upload it to repo root via Add file -> Upload files after registering SHA-1 & SHA-256 in Firebase)."
+            ALT_GS=$(find . -maxdepth 1 -type f -name "google-services*.json" ! -name "*firebase-adminsdk*" | head -n 1)
+            if [ -n "$ALT_GS" ]; then
+              cp "$ALT_GS" android/app/google-services.json
+              echo "Copied $ALT_GS to android/app/google-services.json (recommended: rename it to google-services.json in GitHub)."
+            elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+              echo "google-services.json added from GitHub Secret."
+            else
+              echo "WARNING: google-services.json not found! Upload it to repo root via Add file -> Upload files after registering SHA-1 in Firebase."
+            fi
+          fi
+          if [ -f "android/app/google-services.json" ]; then
+            grep -q "com.minix.rewards" android/app/google-services.json && echo "Verified package com.minix.rewards inside google-services.json." || echo "WARNING: com.minix.rewards not found in google-services.json — check Firebase Android app package name!"
           fi
 
       - name: Build APK & extract SHA-1 / SHA-256 fingerprints

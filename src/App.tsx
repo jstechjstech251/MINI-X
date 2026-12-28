@@ -802,27 +802,44 @@ export default function App() {
   // Loading auth gate
   if (!authReady) {
     return (
-      <div className="min-h-screen w-full bg-[#08070B] flex flex-col items-center justify-center gap-4">
+      <div className="min-h-screen w-full bg-[#070312] flex flex-col items-center justify-center gap-4">
         <BrandMark size="lg" showTagline />
-        <p className="text-xs text-[#867D9B]">Connecting to MINI X…</p>
+        <p className="text-xs text-[#8E82AA]">Connecting to MINI X…</p>
       </div>
     );
   }
 
   // Unauthenticated Entry Screens
   if (!firebaseUid) {
+    const hasSeenOnboarding = (() => {
+      try {
+        return window.localStorage.getItem('minix_onboarding_seen') === '1';
+      } catch {
+        return false;
+      }
+    })();
+
+    const finishOnboarding = () => {
+      try {
+        window.localStorage.setItem('minix_onboarding_seen', '1');
+      } catch {
+        // Storage unavailable
+      }
+      navigateTo('auth');
+    };
+
     return (
-      <div className="min-h-screen w-full bg-[#08070B]">
+      <div className="min-h-screen w-full bg-[#070312]">
         {screen === 'splash' && (
           <SplashScreen
-            onContinue={() => navigateTo('onboarding')}
-            onJumpToApp={() => navigateTo('auth')}
+            onContinue={() => navigateTo(hasSeenOnboarding ? 'auth' : 'onboarding')}
+            onJumpToApp={finishOnboarding}
           />
         )}
         {screen === 'onboarding' && (
           <OnboardingScreen
-            onComplete={() => navigateTo('auth')}
-            onSkip={() => navigateTo('auth')}
+            onComplete={finishOnboarding}
+            onSkip={finishOnboarding}
           />
         )}
         {(screen === 'auth' ||
