@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { signInWithPopup } from 'firebase/auth';
+import { GoogleAuthProvider, signInWithCredential, signInWithPopup } from 'firebase/auth';
 import { AlertCircle, ShieldCheck } from 'lucide-react';
 import { APP_ASSETS } from '../../constants/assets';
 import { auth, googleProvider } from '../../firebase/config';
@@ -19,17 +19,60 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSignedIn }) => {
     setError(null);
     setIsLoading(true);
     try {
+      const cap = (window as unknown as {
+        Capacitor?: {
+          isNativePlatform?: () => boolean;
+          Plugins?: {
+            FirebaseAuthentication?: {
+              signInWithGoogle: (options?: {
+                skipNativeAuth?: boolean;
+              }) => Promise<{
+                credential?: { idToken?: string | null };
+              }>;
+            };
+          };
+        };
+      }).Capacitor;
+
+      const nativeAuth = cap?.isNativePlatform?.()
+        ? cap.Plugins?.FirebaseAuthentication
+        : undefined;
+
+      if (nativeAuth) {
+        const result = await nativeAuth.signInWithGoogle({ skipNativeAuth: true });
+        const idToken = result?.credential?.idToken;
+        if (!idToken) {
+          throw new Error(
+            'Google Sign-In token nahi mila. Firebase Console me SHA-1 aur google-services.json check karein.',
+          );
+        }
+        const credential = GoogleAuthProvider.credential(idToken);
+        await signInWithCredential(auth, credential);
+        onSignedIn();
+        return;
+      }
+
+      if (cap?.isNativePlatform?.()) {
+        throw new Error(
+          'APK native Google Sign-In plugin ready nahi hai. Latest GitHub Actions build se APK update karein.',
+        );
+      }
+
       await signInWithPopup(auth, googleProvider);
       onSignedIn();
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Unable to complete Google Sign-In.';
-      if (message.includes('popup-closed-by-user')) {
-        setError('Sign-in popup was closed before completing. Please try again.');
+      if (message.includes('popup-closed-by-user') || message.toLowerCase().includes('cancel')) {
+        setError('Sign-in was cancelled before completing. Please try again.');
       } else if (message.includes('popup-blocked')) {
         setError('Popup was blocked by your browser. Please allow popups for this site.');
       } else if (message.includes('unauthorized-domain')) {
         setError('This domain is not yet authorized in Firebase Authentication.');
+      } else if (message.includes('10:') || message.toLowerCase().includes('developer_error')) {
+        setError(
+          'Firebase SHA-1 mismatch (Error 10). Latest GitHub Actions wala SHA-1 Firebase Console me add karein.',
+        );
       } else {
         setError(message);
       }
@@ -144,7 +187,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSignedIn }) => {
               </div>
               <div>
                 <div className="font-mono tabular-nums text-sm font-semibold text-[#F6F4FA]">0.20</div>
-                <div className="text-[11px] text-[#867D9B] mt-0.5">WB / TG / Copy</div>
+                <div className="text-[11px] text-[#867D9B] mt-0.5">WB / TG</div>
               </div>
               <div>
                 <div className="font-mono tabular-nums text-sm font-semibold text-[#B79CED]">Live</div>

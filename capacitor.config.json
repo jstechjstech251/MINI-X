@@ -2,12 +2,25 @@
   "appId": "com.minix.rewards",
   "appName": "MINI X",
   "webDir": "dist",
+  "backgroundColor": "#080412",
   "server": {
     "androidScheme": "https"
   },
   "android": {
     "allowMixedContent": false,
     "captureInput": true,
-    "webContentsDebuggingEnabled": false
+    "webContentsDebuggingEnabled": false,
+    "backgroundColor": "#080412"
+  },
+  "plugins": {
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": ["google.com"]
+    },
+    "SplashScreen": {
+      "backgroundColor": "#080412",
+      "launchShowDuration": 800,
+      "showSpinner": false
+    }
   }
 }

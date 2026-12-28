@@ -46,13 +46,95 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Install Capacitor & sync Android project
+      - name: Install Capacitor, Firebase Native Auth & sync Android project
         run: |
-          npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor-firebase/authentication@7
           if [ ! -d "android" ]; then
             npx cap add android
           fi
           npx cap sync android
+
+      - name: Generate MINI X App Icons & Dark Splash Screen
+        run: |
+          pip install --quiet pillow
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw
+
+          src_path = Path("public/app-icon.jpg")
+          if not src_path.exists():
+              print("public/app-icon.jpg not found, skipping icon generation")
+              raise SystemExit(0)
+
+          bg_hex = (8, 4, 18)  # #080412 deep cosmic MINI X dark
+          src = Image.open(src_path).convert("RGB")
+
+          # Square launcher icon sizes (mdpi..xxxhdpi)
+          icon_sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          fg_sizes = {
+              "mipmap-mdpi": 108,
+              "mipmap-hdpi": 162,
+              "mipmap-xhdpi": 216,
+              "mipmap-xxhdpi": 324,
+              "mipmap-xxxhdpi": 432,
+          }
+
+          res_root = Path("android/app/src/main/res")
+
+          for folder, size in icon_sizes.items():
+              out_dir = res_root / folder
+              out_dir.mkdir(parents=True, exist_ok=True)
+              icon = src.resize((size, size), Image.LANCZOS)
+              icon.save(out_dir / "ic_launcher.png", "PNG")
+
+              # Circular round launcher icon
+              mask = Image.new("L", (size, size), 0)
+              ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), fill=255)
+              round_icon = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+              round_icon.paste(icon.convert("RGBA"), (0, 0), mask)
+              round_icon.save(out_dir / "ic_launcher_round.png", "PNG")
+
+          for folder, size in fg_sizes.items():
+              out_dir = res_root / folder
+              out_dir.mkdir(parents=True, exist_ok=True)
+              # Adaptive foreground with generous safe-zone padding (66%)
+              canvas = Image.new("RGBA", (size, size), (*bg_hex, 255))
+              inner = int(size * 0.68)
+              emblem = src.resize((inner, inner), Image.LANCZOS).convert("RGBA")
+              offset = (size - inner) // 2
+              canvas.paste(emblem, (offset, offset), emblem)
+              canvas.save(out_dir / "ic_launcher_foreground.png", "PNG")
+
+          # Force adaptive icon background color to #080412
+          values_dir = res_root / "values"
+          values_dir.mkdir(parents=True, exist_ok=True)
+          bg_xml = values_dir / "ic_launcher_background.xml"
+          bg_xml.write_text(
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<resources>\n'
+              '    <color name="ic_launcher_background">#080412</color>\n'
+              '</resources>\n',
+              encoding="utf-8",
+          )
+
+          # Replace all Capacitor default splash.png files with centered MINI X emblem on #080412
+          for splash in res_root.rglob("splash.png"):
+              with Image.open(splash) as old:
+                  w, h = old.size
+              canvas = Image.new("RGB", (w, h), bg_hex)
+              emblem_size = int(min(w, h) * 0.42)
+              emblem = src.resize((emblem_size, emblem_size), Image.LANCZOS)
+              canvas.paste(emblem, ((w - emblem_size) // 2, (h - emblem_size) // 2))
+              canvas.save(splash, "PNG")
+
+          print("Generated all MINI X Android launcher icons & dark splash screens!")
+          PY
 
       - name: Configure AndroidManifest for Play Store & external links
         run: |

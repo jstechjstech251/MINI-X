@@ -2,14 +2,20 @@
   "id": "/",
   "name": "MINI X — Rewards",
   "short_name": "MINI X",
-  "description": "Mini Rewards. Big Experience. Complete WB, TG, Copy & App tasks and redeem via UPI or Gift Cards.",
+  "description": "Mini Rewards. Big Experience. Complete WB, TG, and App tasks and redeem via UPI or Gift Cards.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#07040F",
-  "theme_color": "#07040F",
+  "background_color": "#080412",
+  "theme_color": "#080412",
   "icons": [
+    {
+      "src": "/app-icon.jpg",
+      "sizes": "1024x1024",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
     {
       "src": "/icon.svg",
       "sizes": "any",
