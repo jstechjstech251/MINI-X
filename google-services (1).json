@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "243396917379",
+    "project_id": "gen-lang-client-0287372502",
+    "storage_bucket": "gen-lang-client-0287372502.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:243396917379:android:692d62c1edfb2afbecc3b6",
+        "android_client_info": {
+          "package_name": "com.minix.rewards"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "243396917379-h1mh0jn7oaehm5d10upfb56jou280mja.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.minix.rewards",
+            "certificate_hash": "ad92dd1788093bcb67c301347daa363d2f3a5e6d"
+          }
+        },
+        {
+          "client_id": "243396917379-j0m6hgc3q6d8hkfsm98mqlqdnrj86hee.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA8nsBPK86flf22H0EGZQMA-Hy42LIjh6k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "243396917379-j0m6hgc3q6d8hkfsm98mqlqdnrj86hee.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
