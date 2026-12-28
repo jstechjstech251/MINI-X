@@ -1,0 +1,13 @@
+{
+  "appId": "com.minix.rewards",
+  "appName": "MINI X",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}

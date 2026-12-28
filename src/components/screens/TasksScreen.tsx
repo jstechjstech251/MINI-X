@@ -15,14 +15,12 @@ import {
 import { formatCoins } from '../../services/currency';
 import { evaluateScheduleWindow, getTodayIstKey } from '../../services/schedule';
 import type {
-  AppTaskSection,
   LiveSession,
   MiniXState,
   RewardTask,
   TaskSubmission,
 } from '../../types/models';
-import { Button } from '../ui/Button';
-import { EmptyState } from '../ui/StateViews';
+import { AppTaskHubView } from '../tasks/AppTaskHubView';
 import { LiveFiveStepFlow } from '../tasks/LiveFiveStepFlow';
 import { LiveTaskDetailView } from '../tasks/LiveTaskDetailView';
 import { PromoCodeView } from '../tasks/PromoCodeView';
@@ -43,6 +41,8 @@ interface TasksScreenProps {
   onStartLiveSession: (category: 'wb' | 'tg', mobileNumber: string) => Promise<void>;
   onSubmitAfterCode: (sessionId: string) => Promise<void>;
   onSubmitFinal: (sessionId: string) => Promise<void>;
+  onOpenNotifications?: () => void;
+  onFullScreenHeaderChange?: (hideHeader: boolean) => void;
   onNotify: (message: string, tone?: 'success' | 'error' | 'info') => void;
 }
 
@@ -57,11 +57,12 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   onStartLiveSession,
   onSubmitAfterCode,
   onSubmitFinal,
+  onOpenNotifications,
+  onFullScreenHeaderChange,
   onNotify,
 }) => {
   const [hub, setHub] = useState<HubSection>(initialHub ?? 'overview');
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
-  const [appSectionFilter, setAppSectionFilter] = useState<'all' | AppTaskSection>('all');
   const [dailyLoading, setDailyLoading] = useState(false);
   const [dismissedSessionIds, setDismissedSessionIds] = useState<string[]>([]);
   const [now, setNow] = useState(() => new Date());
@@ -73,6 +74,12 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       onInitialHubConsumed?.();
     }
   }, [initialHub, onInitialHubConsumed]);
+
+  useEffect(() => {
+    const isFullScreenHub = (hub === 'app' || hub === 'promo') && !activeTaskId;
+    onFullScreenHeaderChange?.(isFullScreenHub);
+    return () => onFullScreenHeaderChange?.(false);
+  }, [hub, activeTaskId, onFullScreenHeaderChange]);
 
   useEffect(() => {
     if (hub !== 'overview' || activeTaskId) return;
@@ -199,13 +206,30 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     );
   }
 
-  // Promo Code Screen
+  // Full-Screen App Task Hub (matches user screenshot)
+  if (hub === 'app') {
+    return (
+      <AppTaskHubView
+        tasks={otherActiveTasks}
+        submissionByTaskId={submissionByTaskId}
+        carouselSeconds={state.taskSettings.appTaskCarouselSeconds ?? 2}
+        unreadNotifications={state.notifications.filter((n) => !n.isRead).length}
+        onBack={() => setHub('overview')}
+        onOpenNotifications={() => onOpenNotifications?.()}
+        onSelectTask={(taskId) => setActiveTaskId(taskId)}
+      />
+    );
+  }
+
+  // Promo Code Screen (full-screen matching user screenshot)
   if (hub === 'promo') {
     return (
       <PromoCodeView
         telegramChannelLink={state.taskSettings.telegramChannelLink}
         myRedemptions={state.promoRedemptions.filter((r) => r.userId === state.user.uid)}
+        unreadNotifications={state.notifications.filter((n) => !n.isRead).length}
         onBack={() => setHub('overview')}
+        onOpenNotifications={() => onOpenNotifications?.()}
         onRedeem={onRedeemPromo}
       />
     );
@@ -267,12 +291,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     },
   ];
 
-  const filteredTasks =
-    hub === 'app'
-      ? otherActiveTasks.filter(
-          (t) => appSectionFilter === 'all' || (t.appSection || 'app_download') === appSectionFilter,
-        )
-      : otherActiveTasks;
+  const filteredTasks = otherActiveTasks;
 
   return (
     <div className="space-y-5 animate-fade-up">
@@ -284,11 +303,6 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             Earn fractional coins daily with WB, TG, App & Promo rewards.
           </p>
         </div>
-        {hub !== 'overview' && (
-          <Button variant="secondary" size="sm" onClick={() => setHub('overview')}>
-            All Tasks
-          </Button>
-        )}
       </div>
 
       {/* Daily Bonus Card */}
@@ -437,48 +451,21 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
       )}
 
       {/* App Task List */}
-      {(hub === 'app' || (hub === 'overview' && filteredTasks.length > 0)) && (
+      {filteredTasks.length > 0 && (
         <section className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="text-base sm:text-lg font-bold text-white">App Tasks</h2>
-            <span className="text-xs text-[#C3B8DE] font-mono tabular-nums">
-              {filteredTasks.length} item{filteredTasks.length === 1 ? '' : 's'}
-            </span>
+            <button
+              type="button"
+              onClick={() => setHub('app')}
+              className="min-h-[30px] px-3 rounded-full bg-[#24134A] border border-purple-400/35 hover:border-[#F5B727]/60 text-xs font-bold text-[#FFE066] inline-flex items-center gap-1 cursor-pointer transition-colors"
+            >
+              <span>See All ({filteredTasks.length})</span>
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
           </div>
 
-          {hub === 'app' && (
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-              {(
-                [
-                  { id: 'all', label: 'All App Tasks' },
-                  { id: 'app_download', label: 'App Download' },
-                  { id: 'review_earn', label: 'Review & Earn' },
-                  { id: 'follow_join', label: 'Follow & Join' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setAppSectionFilter(tab.id)}
-                  className={`min-h-[36px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 border cursor-pointer transition-colors ${
-                    appSectionFilter === tab.id
-                      ? 'bg-[#351A6E] border-[#F5B727] text-[#FFE066]'
-                      : 'bg-[#170C30] border-purple-400/20 text-[#C3B8DE]'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {filteredTasks.length === 0 ? (
-            <EmptyState
-              title="No tasks published in this category yet"
-              description="New App Tasks appear here live."
-            />
-          ) : (
-            <div className="space-y-2.5">
+          <div className="space-y-2.5">
               {filteredTasks.map((task) => {
                 const sub = submissionByTaskId.get(task.id);
                 const thumb =
@@ -551,8 +538,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                   </button>
                 );
               })}
-            </div>
-          )}
+          </div>
         </section>
       )}
     </div>

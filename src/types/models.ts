@@ -168,6 +168,7 @@ export interface TaskSettingsDoc {
   coinConfig: CoinConfig;
   autoNotify?: AutoNotifyConfig;
   autoAlertLog?: Record<string, string>;
+  appTaskCarouselSeconds?: number; // Top App Tasks auto-rotate timer (default 2s)
   updatedAt?: string;
 }
 
@@ -226,6 +227,9 @@ export interface RewardTask {
   steps: string[];
   dailyCap: number;
   completionsCount: number;
+  isTopTask?: boolean;
+  topTaskOrder?: number;
+  difficulty?: 'Easy' | 'Medium' | 'Hard';
   isActive: boolean;
   createdAt: string;
 }

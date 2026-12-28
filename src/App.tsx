@@ -9,7 +9,7 @@ import {
   query,
   where,
 } from 'firebase/firestore';
-import { Bell, LayoutDashboard, Layers, Users } from 'lucide-react';
+import { Bell, Layers, Users } from 'lucide-react';
 import { AdminPanel } from './components/admin/AdminPanel';
 import { AuthScreen } from './components/screens/AuthScreen';
 import { HomeScreen } from './components/screens/HomeScreen';
@@ -23,7 +23,6 @@ import { TasksScreen } from './components/screens/TasksScreen';
 import { WalletScreen } from './components/screens/WalletScreen';
 import { BottomNav, PRIMARY_TABS } from './components/ui/BottomNav';
 import { BrandMark } from './components/ui/BrandMark';
-import { Button } from './components/ui/Button';
 import { Dialog } from './components/ui/Dialog';
 import { Toast, type ToastMessage } from './components/ui/Toast';
 import {
@@ -127,6 +126,7 @@ export default function App() {
   const [previousScreen, setPreviousScreen] = useState<UserScreenId>('home');
   const [pendingTaskHub, setPendingTaskHub] = useState<'wb' | 'tg' | 'app' | 'promo' | null>(null);
   const [screenIndexOpen, setScreenIndexOpen] = useState(false);
+  const [hideMobileHeader, setHideMobileHeader] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const userNotifInitRef = useRef(false);
   const seenUserNotifIdsRef = useRef<Set<string>>(new Set());
@@ -277,6 +277,10 @@ export default function App() {
               coinConfig: { ...DEFAULT_TASK_SETTINGS.coinConfig, ...(d.coinConfig ?? {}) },
               autoNotify: { ...DEFAULT_AUTO_NOTIFY_CONFIG, ...(d.autoNotify ?? {}) },
               autoAlertLog: d.autoAlertLog ?? {},
+              appTaskCarouselSeconds:
+                typeof d.appTaskCarouselSeconds === 'number' && d.appTaskCarouselSeconds >= 1
+                  ? d.appTaskCarouselSeconds
+                  : DEFAULT_TASK_SETTINGS.appTaskCarouselSeconds,
             },
             config: { ...prev.config, ...(d.coinConfig ?? {}) },
           }));
@@ -974,17 +978,6 @@ export default function App() {
               {formatCoins(state.wallet.availableCoins)}
             </span>
           </div>
-          {isAdmin && (
-            <Button
-              variant="outline"
-              size="sm"
-              fullWidth
-              onClick={() => setAppMode('admin')}
-              leftIcon={<LayoutDashboard className="h-4 w-4" />}
-            >
-              Admin Panel
-            </Button>
-          )}
           <button
             type="button"
             onClick={() => setScreenIndexOpen(true)}
@@ -997,22 +990,13 @@ export default function App() {
       </aside>
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="lg:hidden sticky top-0 z-30 h-14 px-4 bg-[#0B0618]/98 border-b border-purple-400/15 flex items-center justify-between gap-4">
-          <BrandMark size="sm" />
-          <div className="flex items-center gap-2">
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => setAppMode('admin')}
-                className="min-h-[36px] px-3 rounded-xl bg-[#24134A] hairline-gold text-xs font-semibold text-[#FFE066] whitespace-nowrap cursor-pointer"
-              >
-                Admin
-              </button>
-            )}
-          </div>
-        </header>
+        {!hideMobileHeader && (
+          <header className="lg:hidden sticky top-0 z-30 h-14 px-4 bg-[#0B0618]/98 border-b border-purple-400/15 flex items-center justify-between gap-4">
+            <BrandMark size="sm" />
+          </header>
+        )}
 
-        <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-8 pt-5 pb-24 lg:py-8">
+        <main className={`flex-1 w-full max-w-5xl mx-auto px-4 sm:px-8 pb-24 lg:py-8 ${hideMobileHeader ? 'pt-3' : 'pt-5'}`}>
           {screen === 'home' && (
             <HomeScreen
               state={state}
@@ -1080,6 +1064,8 @@ export default function App() {
                     : undefined,
                 );
               }}
+              onOpenNotifications={() => navigateTo('notifications')}
+              onFullScreenHeaderChange={setHideMobileHeader}
               onNotify={showToast}
             />
           )}

@@ -50,6 +50,7 @@ export const DEFAULT_TASK_SETTINGS: TaskSettingsDoc = {
   coinConfig: { ...DEFAULT_COIN_CONFIG },
   autoNotify: { ...DEFAULT_AUTO_NOTIFY_CONFIG },
   autoAlertLog: {},
+  appTaskCarouselSeconds: 2,
 };
 
 export const DEFAULT_SEED_TASKS: RewardTask[] = [

@@ -7,6 +7,8 @@ import {
   Clock,
   Coins,
   Copy,
+  ExternalLink,
+  HelpCircle,
   Megaphone,
   MessageSquare,
   Phone,
@@ -15,14 +17,15 @@ import {
   Send,
   ShieldAlert,
   Sparkles,
-  Video,
   XCircle,
   Zap,
 } from 'lucide-react';
 import { formatCoins } from '../../services/currency';
+import { buildExternalLaunchHref, toSafeHttpUrl } from '../../services/externalLinks';
 import { evaluateScheduleWindow, type ScheduleWindow } from '../../services/schedule';
 import type { LiveSession, LiveTaskConfig } from '../../types/models';
 import { Button } from '../ui/Button';
+import { Dialog } from '../ui/Dialog';
 
 interface LiveFiveStepFlowProps {
   category: 'wb' | 'tg';
@@ -57,13 +60,17 @@ export const LiveFiveStepFlow: React.FC<LiveFiveStepFlowProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [showDemoVideo, setShowDemoVideo] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
 
+  const safeMedia =
+    config.demoMediaType !== 'none' ? toSafeHttpUrl(config.demoMediaUrl) : '';
+  const hasHelpVideo = Boolean(safeMedia && config.demoMediaType === 'video');
+  const hasHelpImage = Boolean(safeMedia && config.demoMediaType === 'image');
+
   useEffect(() => {
-    setShowDemoVideo(false);
     setVideoFailed(false);
-  }, [config.demoMediaUrl]);
+  }, [config.demoMediaUrl, helpOpen]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1000);
@@ -207,9 +214,20 @@ export const LiveFiveStepFlow: React.FC<LiveFiveStepFlowProps> = ({
           </div>
         </div>
 
-        <div className="px-3 py-1.5 rounded-full bg-[#3A280A] border border-[#F5B727]/55 font-mono tabular-nums text-xs sm:text-sm font-bold text-[#FFE066] inline-flex items-center gap-1.5 shrink-0 shadow-[0_0_18px_-6px_rgba(245,183,39,0.6)]">
-          <Coins className="h-3.5 w-3.5" />
-          <span>+{formatCoins(rewardAmount)}</span>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setHelpOpen(true)}
+            aria-label={`Open ${label} help guide`}
+            className="min-h-[38px] px-3 rounded-full bg-[#24134A]/90 border border-purple-400/35 hover:border-[#F5B727]/60 text-xs font-bold text-[#F8F6FC] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <HelpCircle className="h-4 w-4 text-[#FFE066]" />
+            <span>Help</span>
+          </button>
+          <div className="px-3 py-1.5 rounded-full bg-[#3A280A] border border-[#F5B727]/55 font-mono tabular-nums text-xs sm:text-sm font-bold text-[#FFE066] inline-flex items-center gap-1.5 shrink-0 shadow-[0_0_18px_-6px_rgba(245,183,39,0.6)]">
+            <Coins className="h-3.5 w-3.5" />
+            <span>+{formatCoins(rewardAmount)}</span>
+          </div>
         </div>
       </div>
 
@@ -264,87 +282,7 @@ export const LiveFiveStepFlow: React.FC<LiveFiveStepFlowProps> = ({
         </div>
       </div>
 
-      {/* Shared Demo Video / Image (shown across every task screen) */}
-      {(() => {
-        const raw = (config.demoMediaUrl || '').trim();
-        let safeMedia = '';
-        if (raw) {
-          try {
-            const parsed = new URL(raw);
-            if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-              safeMedia = parsed.toString();
-            }
-          } catch {
-            safeMedia = '';
-          }
-        }
-        if (!safeMedia || config.demoMediaType === 'none') return null;
-        return (
-          <div className="rounded-3xl overflow-hidden border border-[#F5B727]/40 bg-[#0D061C] shadow-[0_14px_34px_-18px_rgba(245,183,39,0.35)]">
-            <div className="px-4 py-2.5 bg-gradient-to-r from-[#26144D] to-[#170C30] border-b border-purple-400/20 flex items-center justify-between">
-              <span className="text-xs font-bold text-[#FFE066] inline-flex items-center gap-1.5">
-                <Video className="h-3.5 w-3.5" />
-                <span>Demo Guide</span>
-              </span>
-              <span className="text-[10px] font-medium text-[#C3B8DE] uppercase tracking-wider">
-                Watch before start
-              </span>
-            </div>
-            {config.demoMediaType === 'video' ? (
-              showDemoVideo ? (
-                videoFailed ? (
-                  <div className="p-5 text-center space-y-2.5 bg-[#090514]">
-                    <p className="text-xs text-[#FCA5A5]">
-                      Video preview load nahi ho saka. Direct link se dekhein:
-                    </p>
-                    <a
-                      href={safeMedia}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-xl gold-gradient-bg text-[#1A0D02] text-xs font-bold"
-                    >
-                      <Play className="h-3.5 w-3.5 fill-current" />
-                      <span>Open Demo Video</span>
-                    </a>
-                  </div>
-                ) : (
-                  <video
-                    src={safeMedia}
-                    controls
-                    autoPlay
-                    playsInline
-                    preload="none"
-                    onError={() => setVideoFailed(true)}
-                    className="w-full max-h-[280px] bg-black"
-                  />
-                )
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowDemoVideo(true)}
-                  className="w-full py-8 px-4 bg-[#120926] flex flex-col items-center justify-center gap-2.5 hover:bg-[#1B0E38] transition-colors cursor-pointer"
-                >
-                  <span className="h-14 w-14 rounded-full gold-gradient-bg flex items-center justify-center text-[#1A0D02]">
-                    <Play className="h-6 w-6 fill-current ml-0.5" />
-                  </span>
-                  <span className="text-sm font-bold text-white">Tap to Play Demo Video</span>
-                  <span className="text-[11px] text-[#C3B8DE]">
-                    Loads only when you tap (fast &amp; smooth on mobile)
-                  </span>
-                </button>
-              )
-            ) : (
-              <img
-                src={safeMedia}
-                alt={`${label} demo guide`}
-                referrerPolicy="no-referrer"
-                loading="lazy"
-                className="w-full max-h-[260px] object-cover"
-              />
-            )}
-          </div>
-        );
-      })()}
+
 
       {/* ================================================================ */}
       {/* SCREEN 1: START TASK                                             */}
@@ -396,18 +334,35 @@ export const LiveFiveStepFlow: React.FC<LiveFiveStepFlowProps> = ({
             </div>
           )}
 
-          <button
-            type="button"
-            disabled={isClosed}
-            onClick={() => {
-              setError(null);
-              setStartedLocalStep2(true);
-            }}
-            className="relative z-10 w-full min-h-[54px] rounded-2xl violet-cta-bg text-white font-bold text-base inline-flex items-center justify-center gap-2 hover:brightness-110 transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-          >
-            <Play className="h-5 w-5 fill-current" />
-            <span>{isClosed ? 'Window Closed' : 'Start Task'}</span>
-          </button>
+          <div className="relative z-10 space-y-3">
+            <button
+              type="button"
+              onClick={() => setHelpOpen(true)}
+              className="w-full min-h-[48px] rounded-2xl bg-[#24134A] border border-[#F5B727]/45 hover:border-[#F5B727] text-sm font-bold text-[#FFE066] inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+            >
+              <HelpCircle className="h-4 w-4" />
+              <span>
+                {hasHelpVideo
+                  ? 'Help — Watch Demo Video'
+                  : hasHelpImage
+                    ? 'Help — View Demo Guide'
+                    : 'Help — How to Complete'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isClosed}
+              onClick={() => {
+                setError(null);
+                setStartedLocalStep2(true);
+              }}
+              className="w-full min-h-[54px] rounded-2xl violet-cta-bg text-white font-bold text-base inline-flex items-center justify-center gap-2 hover:brightness-110 transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+            >
+              <Play className="h-5 w-5 fill-current" />
+              <span>{isClosed ? 'Window Closed' : 'Start Task'}</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -757,6 +712,92 @@ export const LiveFiveStepFlow: React.FC<LiveFiveStepFlowProps> = ({
           )}
         </div>
       )}
+
+      {/* Help Modal — Demo video mounts strictly when user taps Help */}
+      <Dialog
+        open={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        title={`${label} Help Guide`}
+        subtitle="Task start karne se pehle guide dekh lein"
+      >
+        <div className="space-y-4">
+          {hasHelpVideo ? (
+            videoFailed ? (
+              <div className="rounded-2xl p-5 text-center space-y-3 bg-[#090514] border border-purple-400/25">
+                <p className="text-xs text-[#FCA5A5]">
+                  Video preview yahan load nahi hua. Niche button se bahar player me dekhein:
+                </p>
+                <a
+                  href={buildExternalLaunchHref(safeMedia)}
+                  target="_blank"
+                  rel="noopener noreferrer external"
+                  className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-xl gold-gradient-bg text-[#1A0D02] text-xs font-bold"
+                >
+                  <ExternalLink className="h-4 w-4" />
+                  <span>Open Demo Video</span>
+                </a>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="rounded-2xl overflow-hidden bg-black border border-[#F5B727]/35">
+                  <video
+                    src={safeMedia}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    onError={() => setVideoFailed(true)}
+                    className="w-full max-h-[55vh] bg-black"
+                  />
+                </div>
+                <a
+                  href={buildExternalLaunchHref(safeMedia)}
+                  target="_blank"
+                  rel="noopener noreferrer external"
+                  className="w-full min-h-[44px] rounded-xl bg-[#24134A] border border-purple-400/35 hover:border-[#F5B727]/60 text-xs font-bold text-[#FFE066] inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>Open Video Outside App</span>
+                </a>
+              </div>
+            )
+          ) : hasHelpImage ? (
+            <div className="rounded-2xl overflow-hidden border border-[#F5B727]/35 bg-[#090514]">
+              <img
+                src={safeMedia}
+                alt={`${label} demo guide`}
+                referrerPolicy="no-referrer"
+                className="w-full max-h-[55vh] object-contain"
+              />
+            </div>
+          ) : (
+            <div className="rounded-2xl p-5 text-center space-y-2 bg-[#090514] border border-purple-400/25">
+              <HelpCircle className="h-8 w-8 text-[#C4A8FF] mx-auto" />
+              <p className="text-sm font-semibold text-white">No Demo Video Added Yet</p>
+              <p className="text-xs text-[#C3B8DE]">
+                Jab bhi demo video upload hoga, aapko yahan Help me dikh jayega.
+              </p>
+            </div>
+          )}
+
+          <div className="rounded-2xl bg-[#1A1034] border border-purple-400/20 p-4 space-y-1.5">
+            <div className="text-xs font-bold text-[#FFE066]">Task Rules</div>
+            <p className="text-xs sm:text-sm text-[#C3B8DE] leading-relaxed whitespace-pre-wrap">
+              {config.rulesText ||
+                'Tap Start Task, follow each screen step-by-step, and wait for automatic reward credit.'}
+            </p>
+          </div>
+
+          <Button
+            type="button"
+            variant="primary"
+            size="lg"
+            fullWidth
+            onClick={() => setHelpOpen(false)}
+          >
+            Got It
+          </Button>
+        </div>
+      </Dialog>
     </div>
   );
 };

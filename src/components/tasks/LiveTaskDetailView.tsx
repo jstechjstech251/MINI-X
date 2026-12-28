@@ -16,6 +16,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { formatCoins, formatRelativeDate, formatTimeShort } from '../../services/currency';
+import {
+  buildExternalLaunchHref,
+  isPlayStoreUrl,
+  toSafeHttpUrl,
+} from '../../services/externalLinks';
 import { evaluateScheduleWindow, type ScheduleWindow } from '../../services/schedule';
 import type { RewardTask, TaskSubmission } from '../../types/models';
 import { Button } from '../ui/Button';
@@ -137,25 +142,16 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
               ? 'Follow & Join'
               : 'App Download';
 
-  const toSafeUrl = (raw?: string | null): string => {
-    const trimmed = (raw || '').trim();
-    if (!trimmed) return '';
-    try {
-      const parsed = new URL(trimmed);
-      return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : '';
-    } catch {
-      return '';
-    }
-  };
-
-  const safeStartUrl = toSafeUrl(task.downloadUrl);
-  const imageSrc = toSafeUrl(
+  const safeStartUrl = toSafeHttpUrl(task.downloadUrl);
+  const externalStartHref = buildExternalLaunchHref(safeStartUrl);
+  const isPlayStoreOffer = isPlayStoreUrl(safeStartUrl);
+  const imageSrc = toSafeHttpUrl(
     task.taskImageUrl || (task.demoMediaType === 'image' ? task.demoMediaUrl : ''),
   );
-  const videoSrc = toSafeUrl(
+  const videoSrc = toSafeHttpUrl(
     task.taskVideoUrl || (task.demoMediaType === 'video' ? task.demoMediaUrl : ''),
   );
-  const voiceSrc = toSafeUrl(task.voiceGuideUrl);
+  const voiceSrc = toSafeHttpUrl(task.voiceGuideUrl);
 
   return (
     <div className="space-y-6 animate-fade-up">
@@ -237,9 +233,9 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
               <div className="p-5 text-center space-y-2.5">
                 <p className="text-xs text-[#FCA5A5]">Video load nahi hua. Direct link se dekhein:</p>
                 <a
-                  href={videoSrc}
+                  href={buildExternalLaunchHref(videoSrc)}
                   target="_blank"
-                  rel="noopener noreferrer"
+                  rel="noopener noreferrer external"
                   className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-xl gold-gradient-bg text-[#1A0D02] text-xs font-bold"
                 >
                   <Play className="h-3.5 w-3.5 fill-current" />
@@ -499,17 +495,36 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
               </div>
             )}
 
-            {/* App Task Download/Start Link */}
+            {/* App Task Download/Start Link — always opens outside the app */}
             {task.category === 'app' && safeStartUrl && (
-              <a
-                href={safeStartUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full min-h-[50px] px-5 rounded-xl bg-gradient-to-r from-[#2E1666] to-[#1E1045] hairline-gold text-sm font-bold text-[#FFE066] flex items-center justify-center gap-2 hover:brightness-110 transition-all"
-              >
-                <span>Start {task.appName || 'Task Offer'}</span>
-                <ExternalLink className="h-4 w-4" />
-              </a>
+              <div className="space-y-2">
+                <a
+                  href={externalStartHref}
+                  target="_blank"
+                  rel="noopener noreferrer external"
+                  className="w-full min-h-[50px] px-5 rounded-xl bg-gradient-to-r from-[#2E1666] to-[#1E1045] hairline-gold text-sm font-bold text-[#FFE066] flex items-center justify-center gap-2 hover:brightness-110 transition-all"
+                >
+                  <span>Start {task.appName || 'Task Offer'}</span>
+                  <ExternalLink className="h-4 w-4" />
+                </a>
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <span className="text-[11px] text-[#B4ABCA]">
+                    Opens outside app · {isPlayStoreOffer ? 'Google Play Store' : 'External Browser'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(safeStartUrl)}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#C4A8FF] hover:text-[#FFE066] cursor-pointer transition-colors"
+                  >
+                    {copiedText === safeStartUrl ? (
+                      <Check className="h-3 w-3 text-[#34D399]" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    <span>{copiedText === safeStartUrl ? 'Copied' : 'Copy Link'}</span>
+                  </button>
+                </div>
+              </div>
             )}
           </Card>
 

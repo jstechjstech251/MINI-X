@@ -1,0 +1,202 @@
+name: Build MINI X Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    name: Build APK & Generate SHA-1
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install web dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build MINI X web bundle (dist/)
+        run: npm run build
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Capacitor & sync Android project
+        run: |
+          npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Configure AndroidManifest for Play Store & external links
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text(encoding="utf-8")
+
+          if "android.permission.INTERNET" not in text:
+              text = text.replace(
+                  "<application",
+                  '    <uses-permission android:name="android.permission.INTERNET" />\n\n    <application',
+                  1,
+              )
+
+          if "<queries>" not in text:
+              queries = (
+                  '    <queries>\n'
+                  '        <package android:name="com.android.vending" />\n'
+                  '        <intent>\n'
+                  '            <action android:name="android.intent.action.VIEW" />\n'
+                  '            <category android:name="android.intent.category.BROWSABLE" />\n'
+                  '            <data android:scheme="https" />\n'
+                  '        </intent>\n'
+                  '        <intent>\n'
+                  '            <action android:name="android.intent.action.VIEW" />\n'
+                  '            <category android:name="android.intent.category.BROWSABLE" />\n'
+                  '            <data android:scheme="http" />\n'
+                  '        </intent>\n'
+                  '        <intent>\n'
+                  '            <action android:name="android.intent.action.VIEW" />\n'
+                  '            <data android:scheme="market" />\n'
+                  '        </intent>\n'
+                  '    </queries>\n\n'
+                  '    <application'
+              )
+              text = text.replace("    <application", queries, 1)
+
+          manifest.write_text(text, encoding="utf-8")
+          print("Updated AndroidManifest.xml cleanly.")
+          PY
+
+      - name: Add google-services.json (repo upload or GitHub Secret)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -f "google-services.json" ]; then
+            cp google-services.json android/app/google-services.json
+            echo "Copied google-services.json from repository root to android/app/google-services.json."
+          elif [ -f "android/app/google-services.json" ]; then
+            echo "Using existing android/app/google-services.json."
+          elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            echo "google-services.json added from GitHub Secret."
+          else
+            echo "google-services.json not found yet (upload it to repo root via Add file -> Upload files after registering SHA-1 & SHA-256 in Firebase)."
+          fi
+
+      - name: Build APK & extract SHA-1 / SHA-256 fingerprints
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x android/gradlew
+          mkdir -p out
+
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            echo "Building SIGNED Release APK using your permanent keystore..."
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/release.keystore
+            KEYSTORE_FILE="android/release.keystore"
+            STORE_PASS="$ANDROID_KEYSTORE_PASSWORD"
+            KEY_ALIAS="$ANDROID_KEY_ALIAS"
+            KEY_PASS="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+
+            (cd android && ./gradlew assembleRelease --no-daemon)
+
+            UNSIGNED_APK=$(find android/app/build/outputs/apk/release -name "*-unsigned.apk" | head -n 1)
+            if [ -z "$UNSIGNED_APK" ]; then
+              UNSIGNED_APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+            fi
+
+            BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+            "$BUILD_TOOLS/zipalign" -f -v 4 "$UNSIGNED_APK" out/aligned.apk
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks "$KEYSTORE_FILE" \
+              --ks-pass "pass:$STORE_PASS" \
+              --ks-key-alias "$KEY_ALIAS" \
+              --key-pass "pass:$KEY_PASS" \
+              --out out/MINI-X-release.apk \
+              out/aligned.apk
+            rm -f out/aligned.apk
+            BUILD_TYPE="Release (Signed with Permanent Keystore)"
+            APK_PATH="out/MINI-X-release.apk"
+          else
+            echo "No release keystore secrets found — building Debug APK & printing Debug SHA-1..."
+            (cd android && ./gradlew assembleDebug --no-daemon)
+            KEYSTORE_FILE="$HOME/.android/debug.keystore"
+            if [ ! -f "$KEYSTORE_FILE" ]; then
+              mkdir -p "$HOME/.android"
+              keytool -genkey -v -keystore "$KEYSTORE_FILE" -storepass android \
+                -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+                -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            fi
+            STORE_PASS="android"
+            KEY_ALIAS="androiddebugkey"
+            cp android/app/build/outputs/apk/debug/app-debug.apk out/MINI-X-debug.apk
+            BUILD_TYPE="Debug APK"
+            APK_PATH="out/MINI-X-debug.apk"
+          fi
+
+          CERT_INFO=$(keytool -list -v -keystore "$KEYSTORE_FILE" -alias "$KEY_ALIAS" -storepass "$STORE_PASS" 2>/dev/null || true)
+          SHA1=$(printf '%s\n' "$CERT_INFO" | grep -m1 "SHA1:" | sed 's/.*SHA1:[[:space:]]*//')
+          SHA256=$(printf '%s\n' "$CERT_INFO" | grep -m1 "SHA256:" | sed 's/.*SHA256:[[:space:]]*//')
+
+          {
+            echo "MINI X Android App Fingerprints"
+            echo "================================"
+            echo "Build Type   : $BUILD_TYPE"
+            echo "Package Name : com.minix.rewards"
+            echo "SHA-1        : $SHA1"
+            echo "SHA-256      : $SHA256"
+            echo "APK File     : $APK_PATH"
+          } > out/sha1-fingerprint.txt
+
+          cat out/sha1-fingerprint.txt
+
+          {
+            echo "## MINI X Android Build Complete"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| **Build Type** | \`$BUILD_TYPE\` |"
+            echo "| **Package Name** | \`com.minix.rewards\` |"
+            echo "| **SHA-1 (Firebase me add karein)** | \`$SHA1\` |"
+            echo "| **SHA-256** | \`$SHA256\` |"
+            echo ""
+            echo "Copy the **SHA-1** above into **Firebase Console → Project Settings → Your apps → Android (\`com.minix.rewards\`) → Add fingerprint**."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload MINI X APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MINI-X-APK
+          path: out/MINI-X-*.apk
+          if-no-files-found: error
+
+      - name: Upload SHA-1 Fingerprint Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MINI-X-SHA1-FINGERPRINT
+          path: out/sha1-fingerprint.txt
+          if-no-files-found: error

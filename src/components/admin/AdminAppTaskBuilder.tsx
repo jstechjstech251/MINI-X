@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Clock,
   ImagePlus,
   Mic,
   Plus,
   Square,
+  Star,
   Tag,
   Trash2,
   Upload,
@@ -54,6 +56,8 @@ function isSafeHttpUrl(url: string): boolean {
 
 interface AdminAppTaskBuilderProps {
   tasks: RewardTask[];
+  carouselSeconds: number;
+  onSaveCarouselSeconds: (seconds: number) => Promise<void>;
   onSaveTask: (
     task: Omit<RewardTask, 'id' | 'createdAt' | 'completionsCount'> & {
       id?: string;
@@ -68,6 +72,8 @@ interface AdminAppTaskBuilderProps {
 
 export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
   tasks,
+  carouselSeconds,
+  onSaveCarouselSeconds,
   onSaveTask,
   onToggleTask,
   onDeleteTask,
@@ -83,6 +89,15 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
   const [rulesText, setRulesText] = useState('');
   const [requireProof, setRequireProof] = useState(true);
   const [proofLabel, setProofLabel] = useState('Username / Screenshot ID');
+  const [isTopTask, setIsTopTask] = useState(false);
+  const [topTaskOrder, setTopTaskOrder] = useState('1');
+  const [difficulty, setDifficulty] = useState<'Easy' | 'Medium' | 'Hard'>('Easy');
+  const [timerInput, setTimerInput] = useState(String(carouselSeconds || 2));
+  const [savingTimer, setSavingTimer] = useState(false);
+
+  useEffect(() => {
+    setTimerInput(String(carouselSeconds || 2));
+  }, [carouselSeconds]);
 
   // Media URLs
   const [imageUrl, setImageUrl] = useState('');
@@ -132,6 +147,9 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
     setRulesText('');
     setRequireProof(true);
     setProofLabel('Username / Screenshot ID');
+    setIsTopTask(false);
+    setTopTaskOrder('1');
+    setDifficulty('Easy');
     setImageUrl('');
     setVideoUrl('');
     setVoiceUrl('');
@@ -148,10 +166,49 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
     setRulesText(task.rulesText || task.instructions || '');
     setRequireProof(task.requireProof ?? true);
     setProofLabel(task.proofLabel || 'Username / Screenshot ID');
+    setIsTopTask(Boolean(task.isTopTask));
+    setTopTaskOrder(String(task.topTaskOrder ?? 1));
+    setDifficulty(task.difficulty ?? 'Easy');
     setImageUrl(task.taskImageUrl || (task.demoMediaType === 'image' ? task.demoMediaUrl || '' : ''));
     setVideoUrl(task.taskVideoUrl || (task.demoMediaType === 'video' ? task.demoMediaUrl || '' : ''));
     setVoiceUrl(task.voiceGuideUrl || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSaveTimer = async (overrideSeconds?: number) => {
+    const secs = Math.round(overrideSeconds ?? Number.parseFloat(timerInput));
+    if (Number.isNaN(secs) || secs < 1 || secs > 30) {
+      onNotify('Timer 1 se 30 second ke beech set karein.', 'error');
+      return;
+    }
+    setSavingTimer(true);
+    try {
+      await onSaveCarouselSeconds(secs);
+      setTimerInput(String(secs));
+      onNotify(`Top App Tasks rotation timer ${secs}s save ho gaya!`, 'success');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Timer save failed.', 'error');
+    } finally {
+      setSavingTimer(false);
+    }
+  };
+
+  const handleQuickToggleTop = async (task: RewardTask) => {
+    try {
+      await onSaveTask({
+        ...task,
+        isTopTask: !task.isTopTask,
+        topTaskOrder: task.topTaskOrder ?? 1,
+      });
+      onNotify(
+        !task.isTopTask
+          ? `"${task.title}" Top App Tasks me pin ho gaya!`
+          : `"${task.title}" Top App Tasks se hata diya.`,
+        'success',
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Unable to update task.', 'error');
+    }
   };
 
   const handleImageFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -340,6 +397,9 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
               .slice(0, 6)
           : ['Click Start Task below', 'Complete the required steps', 'Submit proof for verification'],
         dailyCap: 1,
+        isTopTask,
+        topTaskOrder: Math.max(1, Math.min(99, Math.round(Number.parseInt(topTaskOrder, 10) || 1))),
+        difficulty,
         isActive: editingId ? editingIsActive : true,
       });
       onNotify(editingId ? 'App Task updated live!' : 'App Task published live!', 'success');
@@ -356,6 +416,61 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
 
   return (
     <div className="space-y-6 animate-fade-up">
+      {/* Top App Tasks Carousel Rotation Timer Card */}
+      <div className="rounded-3xl p-5 bg-gradient-to-r from-[#211044] to-[#120829] border border-[#F5B727]/40 space-y-3.5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 text-sm sm:text-base font-bold text-[#FFE066]">
+              <Clock className="h-4 w-4" />
+              <span>Top App Tasks Carousel Timer</span>
+            </div>
+            <p className="text-xs text-[#C3B8DE] mt-0.5">
+              Upar ghumne wale Top App Tasks kitne second me slide honge (default 2s).
+            </p>
+          </div>
+          <span className="px-2.5 py-1 rounded-full bg-[#3A280A] border border-[#F5B727]/50 font-mono text-xs font-bold text-[#FFE066] shrink-0">
+            {carouselSeconds || 2}s
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {[2, 3, 4, 5, 8, 10].map((sec) => (
+            <button
+              key={sec}
+              type="button"
+              disabled={savingTimer}
+              onClick={() => void handleSaveTimer(sec)}
+              className={`min-h-[36px] px-3.5 rounded-xl text-xs font-bold font-mono border cursor-pointer transition-colors ${
+                (carouselSeconds || 2) === sec
+                  ? 'bg-[#F5B727] border-[#F5B727] text-[#1A0D02]'
+                  : 'bg-[#090514] border-purple-400/30 text-[#E9D5FF] hover:border-[#F5B727]/60'
+              }`}
+            >
+              {sec}s
+            </button>
+          ))}
+          <div className="flex items-center gap-2 ml-auto">
+            <input
+              type="number"
+              min="1"
+              max="30"
+              value={timerInput}
+              onChange={(e) => setTimerInput(e.target.value)}
+              className="w-16 min-h-[36px] px-2.5 rounded-xl bg-[#090514] border border-white/15 font-mono text-xs font-bold text-white text-center"
+              aria-label="Custom timer seconds"
+            />
+            <button
+              type="button"
+              disabled={savingTimer}
+              onClick={() => void handleSaveTimer()}
+              className="min-h-[36px] px-3.5 rounded-xl bg-[#6D28D9] text-white text-xs font-bold cursor-pointer hover:brightness-110 disabled:opacity-55"
+            >
+              {savingTimer ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+        </div>
+      </div>
+
       {/* Main Add / Edit App Task Card */}
       <form
         onSubmit={handlePublish}
@@ -617,6 +732,53 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
           )}
         </div>
 
+        {/* Top Carousel Pin + Difficulty */}
+        <div className="rounded-2xl p-4 bg-[#180E33] border border-[#F5B727]/35 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex items-center gap-2.5 text-sm font-bold text-[#FFE066] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isTopTask}
+                onChange={(e) => setIsTopTask(e.target.checked)}
+                className="h-4 w-4 accent-[#F5B727]"
+              />
+              <Star className="h-4 w-4 fill-current" />
+              <span>Show in Top App Tasks (Upar Carousel Me Dikhayein)</span>
+            </label>
+            {isTopTask && (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-[#C3B8DE]">Order</span>
+                <input
+                  type="number"
+                  min="1"
+                  max="99"
+                  value={topTaskOrder}
+                  onChange={(e) => setTopTaskOrder(e.target.value)}
+                  className="w-16 min-h-[34px] px-2 rounded-lg bg-[#090514] border border-[#F5B727]/45 font-mono text-xs font-bold text-[#FFE066] text-center"
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-[#C3B8DE] mr-1">Badge:</span>
+            {(['Easy', 'Medium', 'Hard'] as const).map((level) => (
+              <button
+                key={level}
+                type="button"
+                onClick={() => setDifficulty(level)}
+                className={`min-h-[32px] px-3 rounded-full text-xs font-bold border cursor-pointer transition-colors ${
+                  difficulty === level
+                    ? 'bg-[#351A6E] border-[#F5B727] text-[#FFE066]'
+                    : 'bg-[#090514] border-white/15 text-[#C3B8DE]'
+                }`}
+              >
+                {level}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {/* Proof Setting */}
         <div className="flex flex-wrap items-center gap-4 pt-1">
           <label className="inline-flex items-center gap-2 text-xs sm:text-sm text-[#E9D5FF] cursor-pointer">
@@ -683,8 +845,13 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
                       </div>
                     )}
                     <div className="min-w-0">
-                      <div className="text-[10px] font-bold text-[#FFE066] uppercase tracking-wider truncate">
-                        {sectionLabelFor(task.appSection)}
+                      <div className="flex items-center gap-1.5 text-[10px] font-bold text-[#FFE066] uppercase tracking-wider truncate">
+                        <span>{sectionLabelFor(task.appSection)}</span>
+                        {task.isTopTask && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#F5B727] text-[#1A0D02] text-[9px] font-extrabold">
+                            TOP #{task.topTaskOrder ?? 1}
+                          </span>
+                        )}
                       </div>
                       <div className="text-sm sm:text-base font-bold text-white truncate">
                         {task.title}
@@ -711,6 +878,19 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleQuickToggleTop(task)}
+                      title={task.isTopTask ? 'Remove from Top Carousel' : 'Pin to Top Carousel'}
+                      className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer border ${
+                        task.isTopTask
+                          ? 'bg-[#3A280A] border-[#F5B727] text-[#FFE066]'
+                          : 'bg-[#170C30] border-purple-400/25 text-[#C3B8DE]'
+                      }`}
+                    >
+                      <Star className={`h-3.5 w-3.5 ${task.isTopTask ? 'fill-current' : ''}`} />
+                      <span>{task.isTopTask ? 'Top' : 'Pin'}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => loadForEdit(task)}

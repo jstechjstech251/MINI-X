@@ -1012,6 +1012,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           {section === 'app_tasks' && (
             <AdminAppTaskBuilder
               tasks={state.tasks.filter((t) => t.category === 'app')}
+              carouselSeconds={state.taskSettings.appTaskCarouselSeconds ?? 2}
+              onSaveCarouselSeconds={async (secs) => {
+                await onSaveSettings({
+                  ...state.taskSettings,
+                  appTaskCarouselSeconds: secs,
+                });
+              }}
               onSaveTask={onSaveTask}
               onToggleTask={onToggleTask}
               onDeleteTask={onDeleteTask}
