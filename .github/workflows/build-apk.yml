@@ -205,7 +205,14 @@ jobs:
             grep -q "com.minix.rewards" android/app/google-services.json && echo "Verified package com.minix.rewards inside google-services.json." || echo "WARNING: com.minix.rewards not found in google-services.json — check Firebase Android app package name!"
           fi
 
-      - name: Build APK & extract SHA-1 / SHA-256 fingerprints
+      - name: Restore cached permanent debug keystore (keeps SHA-1 consistent)
+        id: keystore-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: minix-permanent-debug-keystore-v1
+
+      - name: Build APK & extract verified SHA-1 / SHA-256 fingerprints
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -214,9 +221,10 @@ jobs:
         run: |
           chmod +x android/gradlew
           mkdir -p out
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
 
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
-            echo "Building SIGNED Release APK using your permanent keystore..."
+            echo "Building SIGNED Release APK using your permanent GitHub Secret keystore..."
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/release.keystore
             KEYSTORE_FILE="android/release.keystore"
             STORE_PASS="$ANDROID_KEYSTORE_PASSWORD"
@@ -230,7 +238,6 @@ jobs:
               UNSIGNED_APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
             fi
 
-            BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
             "$BUILD_TOOLS/zipalign" -f -v 4 "$UNSIGNED_APK" out/aligned.apk
             "$BUILD_TOOLS/apksigner" sign \
               --ks "$KEYSTORE_FILE" \
@@ -240,37 +247,73 @@ jobs:
               --out out/MINI-X-release.apk \
               out/aligned.apk
             rm -f out/aligned.apk
-            BUILD_TYPE="Release (Signed with Permanent Keystore)"
+            BUILD_TYPE="Release (Permanent GitHub Secret Keystore)"
+            KEYSTORE_STATUS="Permanent (GitHub Secret)"
             APK_PATH="out/MINI-X-release.apk"
           else
-            echo "No release keystore secrets found — building Debug APK & printing Debug SHA-1..."
-            (cd android && ./gradlew assembleDebug --no-daemon)
             KEYSTORE_FILE="$HOME/.android/debug.keystore"
-            if [ ! -f "$KEYSTORE_FILE" ]; then
+            if [ -f "$KEYSTORE_FILE" ]; then
+              KEYSTORE_STATUS="Restored from cache (Same SHA-1 as previous build)"
+              echo "Using cached permanent debug keystore: $KEYSTORE_FILE"
+            else
+              KEYSTORE_STATUS="Newly created & cached (Add this SHA-1 once to Firebase)"
               mkdir -p "$HOME/.android"
               keytool -genkey -v -keystore "$KEYSTORE_FILE" -storepass android \
                 -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
-                -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+                -validity 10000 -dname "CN=MINI X,O=MINI X Rewards,C=IN"
+              echo "Created new debug keystore (will be cached for future builds)."
             fi
-            STORE_PASS="android"
-            KEY_ALIAS="androiddebugkey"
+            (cd android && ./gradlew assembleDebug --no-daemon)
             cp android/app/build/outputs/apk/debug/app-debug.apk out/MINI-X-debug.apk
-            BUILD_TYPE="Debug APK"
+            BUILD_TYPE="Debug APK (Cached Keystore)"
             APK_PATH="out/MINI-X-debug.apk"
           fi
 
-          CERT_INFO=$(keytool -list -v -keystore "$KEYSTORE_FILE" -alias "$KEY_ALIAS" -storepass "$STORE_PASS" 2>/dev/null || true)
-          SHA1=$(printf '%s\n' "$CERT_INFO" | grep -m1 "SHA1:" | sed 's/.*SHA1:[[:space:]]*//')
-          SHA256=$(printf '%s\n' "$CERT_INFO" | grep -m1 "SHA256:" | sed 's/.*SHA256:[[:space:]]*//')
+          APKSIGNER_OUT=$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK_PATH" 2>/dev/null || true)
+          SHA1_HEX=$(printf '%s\n' "$APKSIGNER_OUT" | grep -m1 "certificate SHA-1 digest:" | awk '{print $NF}' | tr '[:lower:]' '[:upper:]')
+          SHA256_HEX=$(printf '%s\n' "$APKSIGNER_OUT" | grep -m1 "certificate SHA-256 digest:" | awk '{print $NF}' | tr '[:lower:]' '[:upper:]')
+          SHA1=$(printf '%s' "$SHA1_HEX" | sed 's/../&:/g; s/:$//')
+          SHA256=$(printf '%s' "$SHA256_HEX" | sed 's/../&:/g; s/:$//')
+
+          MATCH_STATUS="google-services.json not found"
+          if [ -f "android/app/google-services.json" ]; then
+            MATCH_STATUS=$(python3 - "$SHA1_HEX" <<'PY'
+          import json, sys
+          apk_sha1 = sys.argv[1].lower()
+          data = json.load(open("android/app/google-services.json"))
+          hashes = []
+          has_web = False
+          for c in data.get("client", []):
+              for o in c.get("oauth_client", []):
+                  if o.get("client_type") == 1:
+                      h = o.get("android_info", {}).get("certificate_hash", "").lower()
+                      if h:
+                          hashes.append(h)
+                  if o.get("client_type") == 3:
+                      has_web = True
+          if apk_sha1 and apk_sha1 in hashes and has_web:
+              print("MATCHED with google-services.json (Android SHA-1 + Web Client ID OK)")
+          elif not has_web:
+              print("MISMATCH: Web OAuth Client (client_type 3) missing in google-services.json")
+          elif hashes:
+              shown = ", ".join(h.upper() for h in hashes)
+              print(f"MISMATCH! google-services.json has [{shown}] — add APK SHA-1 below to Firebase!")
+          else:
+              print("MISMATCH! No SHA-1 registered in google-services.json yet — add APK SHA-1 below to Firebase!")
+          PY
+          )
+          fi
 
           {
             echo "MINI X Android App Fingerprints"
             echo "================================"
-            echo "Build Type   : $BUILD_TYPE"
-            echo "Package Name : com.minix.rewards"
-            echo "SHA-1        : $SHA1"
-            echo "SHA-256      : $SHA256"
-            echo "APK File     : $APK_PATH"
+            echo "Build Type      : $BUILD_TYPE"
+            echo "Keystore Status : $KEYSTORE_STATUS"
+            echo "Package Name    : com.minix.rewards"
+            echo "APK SHA-1       : $SHA1"
+            echo "APK SHA-256     : $SHA256"
+            echo "Firebase Check  : $MATCH_STATUS"
+            echo "APK File        : $APK_PATH"
           } > out/sha1-fingerprint.txt
 
           cat out/sha1-fingerprint.txt
@@ -281,11 +324,13 @@ jobs:
             echo "| Field | Value |"
             echo "| --- | --- |"
             echo "| **Build Type** | \`$BUILD_TYPE\` |"
+            echo "| **Keystore Status** | $KEYSTORE_STATUS |"
             echo "| **Package Name** | \`com.minix.rewards\` |"
-            echo "| **SHA-1 (Firebase me add karein)** | \`$SHA1\` |"
-            echo "| **SHA-256** | \`$SHA256\` |"
+            echo "| **APK SHA-1 (Firebase me add karein)** | \`$SHA1\` |"
+            echo "| **APK SHA-256** | \`$SHA256\` |"
+            echo "| **Firebase Check** | $MATCH_STATUS |"
             echo ""
-            echo "Copy the **SHA-1** above into **Firebase Console → Project Settings → Your apps → Android (\`com.minix.rewards\`) → Add fingerprint**."
+            echo "Copy the **APK SHA-1** above into **Firebase Console → Project Settings → Your apps → Android (\`com.minix.rewards\`) → Add fingerprint**, then re-download \`google-services.json\` if it says MISMATCH."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload MINI X APK Artifact

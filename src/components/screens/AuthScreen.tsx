@@ -20,10 +20,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSignedIn }) => {
     setIsLoading(true);
     try {
       type NativeAuthResult = { credential?: { idToken?: string | null } };
+      type NativeAuthOptions = {
+        skipNativeAuth?: boolean;
+        useCredentialManager?: boolean;
+      };
       type NativeAuthPlugin = {
-        signInWithGoogle: (options?: {
-          skipNativeAuth?: boolean;
-        }) => Promise<NativeAuthResult>;
+        signInWithGoogle: (options?: NativeAuthOptions) => Promise<NativeAuthResult>;
       };
 
       const cap = (window as unknown as {
@@ -41,7 +43,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSignedIn }) => {
       }).Capacitor;
 
       if (cap?.isNativePlatform?.()) {
-        const options = { skipNativeAuth: true };
+        // useCredentialManager: false avoids "No credentials available" on many Android ROMs
+        const options: NativeAuthOptions = {
+          skipNativeAuth: true,
+          useCredentialManager: false,
+        };
         let result: NativeAuthResult;
 
         if (typeof cap.Plugins?.FirebaseAuthentication?.signInWithGoogle === 'function') {
@@ -64,7 +70,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSignedIn }) => {
         const idToken = result?.credential?.idToken;
         if (!idToken) {
           throw new Error(
-            'Google Sign-In token nahi mila. Firebase Console me SHA-1 aur google-services.json check karein.',
+            'Google Sign-In token nahi mila. Firebase Console me SHA-1 aur Web Client ID (google-services.json) check karein.',
           );
         }
         const credential = GoogleAuthProvider.credential(idToken);
@@ -85,14 +91,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSignedIn }) => {
         setError('Popup was blocked by your browser. Please allow popups for this site.');
       } else if (message.includes('unauthorized-domain')) {
         setError('This domain is not yet authorized in Firebase Authentication.');
+      } else if (message.includes('10:') || lower.includes('developer_error')) {
+        setError(
+          `SHA-1 mismatch (Code 10): Latest GitHub Actions build wala SHA-1 Firebase Console (com.minix.rewards) me add karein. [${message}]`,
+        );
       } else if (
-        message.includes('10:') ||
-        lower.includes('developer_error') ||
         lower.includes('credential_not_available') ||
         lower.includes('no credentials')
       ) {
         setError(
-          'Google Sign-In SHA-1 / Firebase mismatch. Latest GitHub Actions wala SHA-1 Firebase Console (com.minix.rewards) me add karein.',
+          `Google account picker open nahi hua. Device me Google account sign-in check karein aur latest APK install karein. [${message}]`,
+        );
+      } else if (message.includes('12500:')) {
+        setError(
+          `Firebase Support Email missing (Code 12500): Firebase Console → Project Settings me Support Email select karein. [${message}]`,
         );
       } else {
         setError(message);
