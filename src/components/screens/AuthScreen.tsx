@@ -19,27 +19,48 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSignedIn }) => {
     setError(null);
     setIsLoading(true);
     try {
+      type NativeAuthResult = { credential?: { idToken?: string | null } };
+      type NativeAuthPlugin = {
+        signInWithGoogle: (options?: {
+          skipNativeAuth?: boolean;
+        }) => Promise<NativeAuthResult>;
+      };
+
       const cap = (window as unknown as {
         Capacitor?: {
           isNativePlatform?: () => boolean;
-          Plugins?: {
-            FirebaseAuthentication?: {
-              signInWithGoogle: (options?: {
-                skipNativeAuth?: boolean;
-              }) => Promise<{
-                credential?: { idToken?: string | null };
-              }>;
-            };
-          };
+          isPluginAvailable?: (name: string) => boolean;
+          Plugins?: Record<string, NativeAuthPlugin | undefined>;
+          registerPlugin?: <T>(name: string) => T;
+          nativePromise?: <T>(
+            pluginName: string,
+            methodName: string,
+            options?: unknown,
+          ) => Promise<T>;
         };
       }).Capacitor;
 
-      const nativeAuth = cap?.isNativePlatform?.()
-        ? cap.Plugins?.FirebaseAuthentication
-        : undefined;
+      if (cap?.isNativePlatform?.()) {
+        const options = { skipNativeAuth: true };
+        let result: NativeAuthResult;
 
-      if (nativeAuth) {
-        const result = await nativeAuth.signInWithGoogle({ skipNativeAuth: true });
+        if (typeof cap.Plugins?.FirebaseAuthentication?.signInWithGoogle === 'function') {
+          result = await cap.Plugins.FirebaseAuthentication.signInWithGoogle(options);
+        } else if (typeof cap.nativePromise === 'function') {
+          result = await cap.nativePromise<NativeAuthResult>(
+            'FirebaseAuthentication',
+            'signInWithGoogle',
+            options,
+          );
+        } else if (typeof cap.registerPlugin === 'function') {
+          const plugin = cap.registerPlugin<NativeAuthPlugin>('FirebaseAuthentication');
+          result = await plugin.signInWithGoogle(options);
+        } else {
+          throw new Error(
+            'APK native Google Sign-In bridge ready nahi hai. Latest GitHub Actions build se APK update karein.',
+          );
+        }
+
         const idToken = result?.credential?.idToken;
         if (!idToken) {
           throw new Error(
@@ -52,26 +73,26 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSignedIn }) => {
         return;
       }
 
-      if (cap?.isNativePlatform?.()) {
-        throw new Error(
-          'APK native Google Sign-In plugin ready nahi hai. Latest GitHub Actions build se APK update karein.',
-        );
-      }
-
       await signInWithPopup(auth, googleProvider);
       onSignedIn();
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Unable to complete Google Sign-In.';
-      if (message.includes('popup-closed-by-user') || message.toLowerCase().includes('cancel')) {
+      const lower = message.toLowerCase();
+      if (message.includes('popup-closed-by-user') || lower.includes('cancel')) {
         setError('Sign-in was cancelled before completing. Please try again.');
       } else if (message.includes('popup-blocked')) {
         setError('Popup was blocked by your browser. Please allow popups for this site.');
       } else if (message.includes('unauthorized-domain')) {
         setError('This domain is not yet authorized in Firebase Authentication.');
-      } else if (message.includes('10:') || message.toLowerCase().includes('developer_error')) {
+      } else if (
+        message.includes('10:') ||
+        lower.includes('developer_error') ||
+        lower.includes('credential_not_available') ||
+        lower.includes('no credentials')
+      ) {
         setError(
-          'Firebase SHA-1 mismatch (Error 10). Latest GitHub Actions wala SHA-1 Firebase Console me add karein.',
+          'Google Sign-In SHA-1 / Firebase mismatch. Latest GitHub Actions wala SHA-1 Firebase Console (com.minix.rewards) me add karein.',
         );
       } else {
         setError(message);

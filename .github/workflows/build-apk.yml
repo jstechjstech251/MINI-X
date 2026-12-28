@@ -53,6 +53,9 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
+          echo "=== Registered Capacitor Plugins ==="
+          cat android/app/src/main/assets/capacitor.plugins.json
+          grep -q "FirebaseAuthentication" android/app/src/main/assets/capacitor.plugins.json || (echo "ERROR: FirebaseAuthentication plugin missing from capacitor.plugins.json!" && exit 1)
 
       - name: Generate MINI X App Icons & Dark Splash Screen
         run: |
