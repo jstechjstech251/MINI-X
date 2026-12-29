@@ -176,39 +176,43 @@ export default function App() {
 
   // Smart Android Back button handler (go back inside app; show 3D Exit dialog only at root)
   useEffect(() => {
-    return subscribeNativeBackButton(() => {
-      const cur = backStateRef.current;
-      if (cur.exitDialogOpen) {
-        setExitDialogOpen(false);
-        return;
-      }
-      if (cur.screenIndexOpen) {
-        setScreenIndexOpen(false);
-        return;
-      }
-      if (!cur.firebaseUid) {
-        if (cur.screen === 'onboarding') {
-          setScreen('splash');
+    try {
+      return subscribeNativeBackButton(() => {
+        const cur = backStateRef.current;
+        if (cur.exitDialogOpen) {
+          setExitDialogOpen(false);
+          return;
+        }
+        if (cur.screenIndexOpen) {
+          setScreenIndexOpen(false);
+          return;
+        }
+        if (!cur.firebaseUid) {
+          if (cur.screen === 'onboarding') {
+            setScreen('splash');
+            return;
+          }
+          setExitDialogOpen(true);
+          return;
+        }
+        if (cur.appMode === 'admin') {
+          setAppMode('user');
+          return;
+        }
+        if (cur.screen !== 'home') {
+          const target =
+            cur.previousScreen && cur.previousScreen !== cur.screen && cur.previousScreen !== 'splash' && cur.previousScreen !== 'onboarding' && cur.previousScreen !== 'auth'
+              ? cur.previousScreen
+              : 'home';
+          setPreviousScreen('home');
+          setScreen(target);
           return;
         }
         setExitDialogOpen(true);
-        return;
-      }
-      if (cur.appMode === 'admin') {
-        setAppMode('user');
-        return;
-      }
-      if (cur.screen !== 'home') {
-        const target =
-          cur.previousScreen && cur.previousScreen !== cur.screen && cur.previousScreen !== 'splash' && cur.previousScreen !== 'onboarding' && cur.previousScreen !== 'auth'
-            ? cur.previousScreen
-            : 'home';
-        setPreviousScreen('home');
-        setScreen(target);
-        return;
-      }
-      setExitDialogOpen(true);
-    });
+      });
+    } catch {
+      return undefined;
+    }
   }, []);
 
   const isAdmin = isAuthorizedAdminEmail(firebaseEmail);
@@ -221,40 +225,78 @@ export default function App() {
     }, 3400);
   };
 
-  // Startup connection check + Auth listener
+  // Startup connection check + Auth listener with safety timeout
   useEffect(() => {
-    void testFirestoreConnection();
-    const unsub = onAuthStateChanged(auth, async (fbUser) => {
-      if (fbUser) {
-        try {
-          await ensureUserDocument(fbUser);
-        } catch (err) {
-          console.error('User profile bootstrap warning:', err);
-        }
-        setFirebaseUid(fbUser.uid);
-        setFirebaseEmail(fbUser.email);
-        const restored = restoreActiveRouteState();
-        if (restored) {
-          setScreen((prev) =>
-            prev === 'splash' || prev === 'onboarding' || prev === 'auth' ? restored.screen : prev,
-          );
-          if (restored.screen === 'tasks' && restored.hub) {
-            setPendingTaskHub(restored.hub);
-          }
-        } else {
-          setScreen((prev) =>
-            prev === 'splash' || prev === 'onboarding' || prev === 'auth' ? 'home' : prev,
-          );
-        }
-      } else {
-        setFirebaseUid(null);
-        setFirebaseEmail(null);
-        setAppMode('user');
-        setState(createInitialMiniXState());
+    let settled = false;
+    const safetyTimer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        setAuthReady(true);
       }
+    }, 4000);
+
+    try {
+      void testFirestoreConnection();
+    } catch {
+      // Ignore connection probe failures during cold offline start
+    }
+
+    let unsub: (() => void) | undefined;
+    try {
+      unsub = onAuthStateChanged(
+        auth,
+        async (fbUser) => {
+          if (fbUser) {
+            try {
+              await ensureUserDocument(fbUser);
+            } catch (err) {
+              console.error('User profile bootstrap warning:', err);
+            }
+            setFirebaseUid(fbUser.uid);
+            setFirebaseEmail(fbUser.email);
+            const restored = restoreActiveRouteState();
+            if (restored) {
+              setScreen((prev) =>
+                prev === 'splash' || prev === 'onboarding' || prev === 'auth' ? restored.screen : prev,
+              );
+              if (restored.screen === 'tasks' && restored.hub) {
+                setPendingTaskHub(restored.hub);
+              }
+            } else {
+              setScreen((prev) =>
+                prev === 'splash' || prev === 'onboarding' || prev === 'auth' ? 'home' : prev,
+              );
+            }
+          } else {
+            setFirebaseUid(null);
+            setFirebaseEmail(null);
+            setAppMode('user');
+            setState(createInitialMiniXState());
+          }
+          settled = true;
+          window.clearTimeout(safetyTimer);
+          setAuthReady(true);
+        },
+        (err) => {
+          console.error('Auth listener warning:', err);
+          settled = true;
+          window.clearTimeout(safetyTimer);
+          setAuthReady(true);
+        },
+      );
+    } catch (err) {
+      console.error('Auth initialization warning:', err);
+      settled = true;
+      window.clearTimeout(safetyTimer);
       setAuthReady(true);
-    });
-    return unsub;
+    }
+
+    return () => {
+      window.clearTimeout(safetyTimer);
+      if (typeof unsub === 'function') {
+        unsub();
+      }
+    };
   }, []);
 
   // Real-time online presence heartbeat for authenticated sessions

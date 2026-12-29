@@ -67,13 +67,17 @@ export function clearActiveRouteState(): void {
   }
 }
 
+type CapPluginListenerHandle = {
+  remove?: () => Promise<void> | void;
+};
+
 type CapAppPlugin = {
   addListener?: (
     eventName: 'backButton',
     listenerFunc: (data: { canGoBack: boolean }) => void,
-  ) => Promise<{ remove: () => Promise<void> }>;
-  exitApp?: () => Promise<void>;
-  minimizeApp?: () => Promise<void>;
+  ) => Promise<CapPluginListenerHandle> | CapPluginListenerHandle | void;
+  exitApp?: () => Promise<void> | void;
+  minimizeApp?: () => Promise<void> | void;
 };
 
 type CapBridge = {
@@ -84,77 +88,111 @@ type CapBridge = {
 };
 
 function getCapBridge(): CapBridge | undefined {
-  if (typeof window === 'undefined') return undefined;
-  return (window as unknown as { Capacitor?: CapBridge }).Capacitor;
+  try {
+    if (typeof window === 'undefined') return undefined;
+    return (window as unknown as { Capacitor?: CapBridge }).Capacitor;
+  } catch {
+    return undefined;
+  }
+}
+
+function isNativeBridge(cap?: CapBridge): boolean {
+  try {
+    return Boolean(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
+  } catch {
+    return false;
+  }
 }
 
 function getNativeAppPlugin(): CapAppPlugin | null {
-  const cap = getCapBridge();
-  if (!cap?.isNativePlatform?.()) return null;
-  if (cap.Plugins?.App) return cap.Plugins.App;
-  if (typeof cap.registerPlugin === 'function') {
-    try {
-      return cap.registerPlugin<CapAppPlugin>('App');
-    } catch {
-      return null;
+  try {
+    const cap = getCapBridge();
+    if (!isNativeBridge(cap)) return null;
+    if (cap?.Plugins?.App) return cap.Plugins.App;
+    if (typeof cap?.registerPlugin === 'function') {
+      return cap.registerPlugin<CapAppPlugin>('App') ?? null;
     }
+    return null;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 export function isNativeCapacitorApp(): boolean {
-  return Boolean(getCapBridge()?.isNativePlatform?.());
+  return isNativeBridge(getCapBridge());
 }
 
 /**
  * Exits the Android APK cleanly when user confirms Exit in ExitConfirmDialog.
  */
 export async function exitNativeApp(): Promise<void> {
-  const cap = getCapBridge();
-  if (!cap?.isNativePlatform?.()) return;
   try {
+    const cap = getCapBridge();
+    if (!isNativeBridge(cap)) return;
     const appPlugin = getNativeAppPlugin();
     if (appPlugin && typeof appPlugin.exitApp === 'function') {
-      await appPlugin.exitApp();
+      await Promise.resolve(appPlugin.exitApp());
       return;
     }
-    if (typeof cap.nativePromise === 'function') {
+    if (typeof cap?.nativePromise === 'function') {
       await cap.nativePromise('App', 'exitApp', {});
     }
   } catch {
-    // Ignore if unavailable
+    // Ignore if unavailable on this device/build
   }
 }
 
 /**
  * Intercepts Android hardware/gesture Back button so the app never closes abruptly.
+ * Fully guarded against synchronous throws or non-Promise return values in WebView.
  */
 export function subscribeNativeBackButton(onBack: () => void): () => void {
-  const appPlugin = getNativeAppPlugin();
-  if (!appPlugin || typeof appPlugin.addListener !== 'function') {
+  try {
+    const appPlugin = getNativeAppPlugin();
+    if (!appPlugin || typeof appPlugin.addListener !== 'function') {
+      return () => undefined;
+    }
+
+    let removed = false;
+    let removeHandle: (() => Promise<void> | void) | null = null;
+
+    const safeRemove = (fn?: () => Promise<void> | void) => {
+      if (typeof fn !== 'function') return;
+      try {
+        void Promise.resolve(fn()).catch(() => undefined);
+      } catch {
+        // Ignore cleanup errors
+      }
+    };
+
+    const result = appPlugin.addListener('backButton', () => {
+      try {
+        onBack();
+      } catch {
+        // Never allow back handler errors to crash the UI
+      }
+    });
+
+    if (result && typeof (result as Promise<CapPluginListenerHandle>).then === 'function') {
+      void (result as Promise<CapPluginListenerHandle>)
+        .then((handle) => {
+          if (!handle) return;
+          if (removed) {
+            safeRemove(handle.remove);
+          } else if (typeof handle.remove === 'function') {
+            removeHandle = handle.remove;
+          }
+        })
+        .catch(() => undefined);
+    } else if (result && typeof (result as CapPluginListenerHandle).remove === 'function') {
+      removeHandle = (result as CapPluginListenerHandle).remove ?? null;
+    }
+
+    return () => {
+      removed = true;
+      safeRemove(removeHandle ?? undefined);
+    };
+  } catch {
     return () => undefined;
   }
-
-  let removed = false;
-  let removeHandle: (() => Promise<void>) | null = null;
-
-  void appPlugin
-    .addListener('backButton', () => {
-      onBack();
-    })
-    .then((handle) => {
-      if (removed) {
-        void handle.remove();
-      } else {
-        removeHandle = handle.remove;
-      }
-    })
-    .catch(() => undefined);
-
-  return () => {
-    removed = true;
-    if (removeHandle) {
-      void removeHandle();
-    }
-  };
 }

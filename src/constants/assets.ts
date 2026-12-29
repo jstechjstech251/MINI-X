@@ -9,4 +9,7 @@ export const APP_ASSETS = {
   onboardTasks: '/src/assets/images/minix_onboard_tasks_1798466389215.jpg',
   onboardPayouts: '/src/assets/images/minix_onboard_payouts_1798466388963.jpg',
   exitDialog3d: '/src/assets/images/minix_exit_dialog_3d_1798540534379.jpg',
+  obClipboard: '/src/assets/images/minix_ob_clipboard_1798541896837.jpg',
+  obMultiTasks: '/src/assets/images/minix_ob_multi_tasks_1798541896527.jpg',
+  obRedeemGift: '/src/assets/images/minix_ob_redeem_gift_1798541896881.jpg',
 } as const;
