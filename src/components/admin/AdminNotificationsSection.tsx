@@ -5,16 +5,21 @@ import {
   CheckCheck,
   CheckCircle2,
   Clock,
+  ImagePlus,
   Send,
   Smartphone,
   Sparkles,
+  Trash2,
   User,
   Users,
   Zap,
 } from 'lucide-react';
+import { APP_ASSETS } from '../../constants/assets';
 import { DEFAULT_AUTO_NOTIFY_CONFIG } from '../../data/seedConfig';
 import { formatRelativeDate, formatTimeShort } from '../../services/currency';
+import { uploadTaskMedia } from '../../services/firestoreService';
 import {
+  checkNotificationPermissionAsync,
   enableMobileNotifications,
   fetchServerPushStatus,
   getNotificationPermission,
@@ -114,6 +119,7 @@ interface AdminNotificationsSectionProps {
     recipientIds: string[];
     title: string;
     message: string;
+    imageUrl?: string;
     category: 'rewards' | 'payouts' | 'account';
   }) => Promise<number>;
   onSaveAutoNotify: (config: AutoNotifyConfig) => Promise<void>;
@@ -138,6 +144,9 @@ export const AdminNotificationsSection: React.FC<AdminNotificationsSectionProps>
   const [category, setCategory] = useState<'rewards' | 'payouts' | 'account'>('rewards');
   const [title, setTitle] = useState(NORMAL_TEMPLATES[0].title);
   const [message, setMessage] = useState(NORMAL_TEMPLATES[0].message);
+  const [imageUrl, setImageUrl] = useState('');
+  const [uploadingImg, setUploadingImg] = useState(false);
+  const [previewImgErr, setPreviewImgErr] = useState(false);
   const [sending, setSending] = useState(false);
 
   // Automatic Alerts State
@@ -153,6 +162,7 @@ export const AdminNotificationsSection: React.FC<AdminNotificationsSectionProps>
 
   useEffect(() => {
     void fetchServerPushStatus().then(setServerStatus);
+    void checkNotificationPermissionAsync().then(setPermState);
   }, []);
 
   useEffect(() => {
@@ -172,6 +182,27 @@ export const AdminNotificationsSection: React.FC<AdminNotificationsSectionProps>
     setTitle(tpl.title);
     setMessage(tpl.message);
     setCategory(tpl.category);
+  };
+
+  const handleUploadImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      onNotify('Please select a valid image file (PNG/JPG/WebP).', 'error');
+      return;
+    }
+    setUploadingImg(true);
+    setPreviewImgErr(false);
+    try {
+      const url = await uploadTaskMedia(file, 'notification_images');
+      setImageUrl(url);
+      onNotify('Notification image uploaded!', 'success');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Image upload failed.', 'error');
+    } finally {
+      setUploadingImg(false);
+      e.target.value = '';
+    }
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -194,10 +225,12 @@ export const AdminNotificationsSection: React.FC<AdminNotificationsSectionProps>
 
     setSending(true);
     try {
+      const cleanImg = imageUrl.trim();
       const count = await onSendNotification({
         recipientIds,
         title: title.trim(),
         message: message.trim(),
+        imageUrl: cleanImg || undefined,
         category,
       });
       onNotify(`Notification sent to ${count} member${count === 1 ? '' : 's'}!`, 'success');
@@ -248,9 +281,14 @@ export const AdminNotificationsSection: React.FC<AdminNotificationsSectionProps>
       title: 'WB Task Started (Test Alert)',
       body: 'Rahul confirmed WB task · Mobile: 9876543210. Send code now!',
       tag: 'minix-admin-test',
+      imageUrl: imageUrl.trim() || undefined,
     });
     onNotify(
-      ok ? 'Test alert mobile notification bar me bhej di gayi hai!' : 'Pehle Enable Mobile Alerts click karein.',
+      ok
+        ? 'Test alert MINI X logo ke saath notification bar me bhej di gayi hai!'
+        : providerStatus.nativeApp
+          ? 'Pehle Enable Mobile Alerts allow karein (ya latest GitHub Actions APK install karein).'
+          : 'Pehle Enable Mobile Alerts click karein.',
       ok ? 'success' : 'error',
     );
   };
@@ -318,29 +356,25 @@ export const AdminNotificationsSection: React.FC<AdminNotificationsSectionProps>
 
           <div className="rounded-2xl p-3.5 bg-[#0E0720] border border-purple-400/20 space-y-2 text-[11px] text-[#C3B8DE] leading-relaxed">
             <div className="font-bold text-[#FFE066]">
-              24/7 Closed-App Mobile Push Setup (OneSignal / FCM)
+              Mobile Alerts Status (MINI X Logo & Sound)
             </div>
             <p>
-              Abhi browser/installed app open hone par native mobile notifications turant chal rahe hain.
-              Band app par bhi push paane ke liye:
+              {providerStatus.nativeApp
+                ? 'APK native notifications enabled! App open ya background (dusre app use karte time) me user ke WB/TG task start aur automatic alerts phone par sound + MINI X logo ke saath aayenge.'
+                : 'Browser / installed app open ya background me native mobile alerts turant kaam kar rahe hain (MINI X crown logo ke saath).'}
             </p>
-            <ol className="list-decimal list-inside space-y-1 text-[#B7ACD4]">
-              <li>Firebase Console → Project Settings → Service Accounts → <strong>Generate New Private Key</strong> (JSON download karein).</li>
-              <li>Us JSON file ko <strong>OneSignal</strong> dashboard me upload karein (ya FCM Web Push VAPID key copy karein).</li>
-              <li>AI Studio Secrets me <code className="text-[#FFE066]">VITE_ONESIGNAL_APP_ID</code> aur <code className="text-[#FFE066]">ONESIGNAL_REST_API_KEY</code> set karein (private key kabhi code ya chat me na daalein).</li>
-            </ol>
+            <p className="text-[#B7ACD4]">
+              <strong>100% force-closed app push</strong> ke liye OneSignal me Firebase credentials connect karke <code className="text-[#FFE066]">VITE_ONESIGNAL_APP_ID</code> aur <code className="text-[#FFE066]">ONESIGNAL_REST_API_KEY</code> Secrets me set karein.
+            </p>
             <div className="flex flex-wrap gap-3 pt-1 text-[10px] font-mono">
-              <span className={providerStatus.serviceWorkerSupported ? 'text-[#34D399]' : 'text-[#FCA5A5]'}>
-                SW: {providerStatus.serviceWorkerSupported ? 'Ready' : 'No'}
+              <span className={providerStatus.nativeApp ? 'text-[#34D399]' : 'text-[#C4A8FF]'}>
+                Mode: {providerStatus.nativeApp ? 'Android APK Native' : 'Web / PWA'}
               </span>
-              <span className={serverStatus?.ready ? 'text-[#34D399]' : 'text-[#FBBF24]'}>
-                Server Push: {serverStatus?.ready ? 'Ready' : 'Needs Secrets'}
+              <span className={permState === 'granted' ? 'text-[#34D399]' : 'text-[#FBBF24]'}>
+                Permission: {permState === 'granted' ? 'Allowed' : permState}
               </span>
-              <span className={providerStatus.fcmConfigured ? 'text-[#34D399]' : 'text-[#8E82AA]'}>
-                FCM VAPID: {providerStatus.fcmConfigured ? 'Configured' : 'Optional'}
-              </span>
-              <span className={providerStatus.oneSignalConfigured ? 'text-[#34D399]' : 'text-[#8E82AA]'}>
-                OneSignal App: {providerStatus.oneSignalConfigured ? 'Configured' : 'Optional'}
+              <span className={serverStatus?.ready ? 'text-[#34D399]' : 'text-[#8E82AA]'}>
+                Closed-App Push: {serverStatus?.ready ? 'Ready' : 'Optional'}
               </span>
             </div>
           </div>
@@ -636,6 +670,46 @@ export const AdminNotificationsSection: React.FC<AdminNotificationsSectionProps>
             />
           </div>
 
+          <div>
+            <label className="block text-xs font-semibold text-[#C3B8DE] mb-1.5">
+              Optional Image (Banner / Screenshot)
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="url"
+                value={imageUrl}
+                onChange={(e) => {
+                  setPreviewImgErr(false);
+                  setImageUrl(e.target.value);
+                }}
+                maxLength={500}
+                placeholder="https://... (paste image link or upload)"
+                className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-[#0D061C] hairline-border text-xs sm:text-sm text-white focus:border-[#F5B727]"
+              />
+              <label className="min-h-[44px] px-3.5 rounded-xl bg-[#2B145B] border border-purple-300/35 text-xs font-semibold text-[#FFE066] inline-flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#3B1980] whitespace-nowrap shrink-0">
+                <ImagePlus className="h-4 w-4" />
+                <span>{uploadingImg ? 'Uploading…' : 'Upload Image'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  disabled={uploadingImg}
+                  onChange={(e) => void handleUploadImage(e)}
+                />
+              </label>
+              {imageUrl && (
+                <button
+                  type="button"
+                  onClick={() => setImageUrl('')}
+                  aria-label="Remove notification image"
+                  className="min-h-[44px] min-w-[44px] rounded-xl bg-[#2B1218] border border-rose-400/30 text-rose-300 inline-flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
+
           <Button
             type="submit"
             variant="primary"
@@ -654,28 +728,44 @@ export const AdminNotificationsSection: React.FC<AdminNotificationsSectionProps>
 
         <div className="lg:col-span-5 rounded-3xl p-5 bg-[#120926] border border-purple-400/25 space-y-4 flex flex-col justify-center">
           <div className="text-xs font-bold uppercase tracking-wider text-[#C4A8FF]">
-            Live Preview (User Bell & Mobile Shade)
+            Live Preview (App Logo & Mobile Shade)
           </div>
-          <div className="rounded-2xl p-4 bg-gradient-to-r from-[#281454] to-[#170C32] border border-[#F5B727]/40 space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <div className="h-8 w-8 rounded-lg gold-gradient-bg flex items-center justify-center text-[#1A0D02] shrink-0">
-                  <Bell className="h-4 w-4" />
+          <div className="rounded-2xl p-4 bg-gradient-to-r from-[#281454] to-[#170C32] border border-[#F5B727]/40 space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src={APP_ASSETS.appIcon}
+                  alt="MINI X"
+                  className="h-9 w-9 rounded-xl object-cover border border-[#F5B727]/50 shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-white truncate">
+                    {title || 'Notification Title'}
+                  </div>
+                  <div className="text-[10px] text-[#B7ACD4]">MINI X · Now</div>
                 </div>
-                <span className="text-sm font-bold text-white truncate">
-                  {title || 'Notification Title'}
-                </span>
               </div>
               <span className="text-[10px] font-semibold uppercase text-[#FFE066] shrink-0">
                 {category}
               </span>
             </div>
-            <p className="text-xs text-[#C3B8DE] leading-relaxed pl-10">
+            <p className="text-xs text-[#C3B8DE] leading-relaxed">
               {message || 'Your message preview will appear here.'}
             </p>
+            {imageUrl.trim() && !previewImgErr && (
+              <div className="rounded-xl overflow-hidden border border-white/10 bg-[#0D061C]">
+                <img
+                  src={imageUrl.trim()}
+                  alt="Notification banner preview"
+                  referrerPolicy="no-referrer"
+                  onError={() => setPreviewImgErr(true)}
+                  className="w-full max-h-40 object-cover"
+                />
+              </div>
+            )}
           </div>
           <p className="text-[11px] text-[#8E82AA]">
-            Bheja gaya notification user ke Bell icon me turant aayega aur jin users ne Mobile Alerts allow kiye hain unke mobile screen par bhi popup hoga.
+            Notification MINI X crown logo aur optional image ke saath user ke Bell icon aur mobile notification shade me jayega.
           </p>
         </div>
       </div>

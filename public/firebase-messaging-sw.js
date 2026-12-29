@@ -11,6 +11,8 @@ const FIREBASE_PUBLIC_CONFIG = {
   appId: '1:243396917379:web:3b51743bbd70d657ecc3b6',
 };
 
+const APP_LOGO_ICON = '/app-icon.jpg';
+
 try {
   firebase.initializeApp(FIREBASE_PUBLIC_CONFIG);
   const messaging = firebase.messaging();
@@ -19,15 +21,18 @@ try {
     const title = payload?.notification?.title || payload?.data?.title || 'MINI X Alert';
     const body = payload?.notification?.body || payload?.data?.body || 'You have a new update in MINI X.';
     const tag = payload?.data?.tag || 'minix-bg';
-    self.registration.showNotification(title, {
+    const image = payload?.notification?.image || payload?.data?.image || payload?.data?.imageUrl || undefined;
+    const opts = {
       body,
-      icon: '/icon.svg',
-      badge: '/icon.svg',
+      icon: APP_LOGO_ICON,
+      badge: APP_LOGO_ICON,
       tag,
       renotify: true,
       vibrate: [200, 100, 200],
       data: { url: payload?.data?.url || '/' },
-    });
+    };
+    if (image) opts.image = image;
+    self.registration.showNotification(title, opts);
   });
 } catch {
   // Messaging compat fallback handles standard push events below
@@ -39,25 +44,26 @@ self.addEventListener('push', (event) => {
     const data = event.data.json();
     const title = data?.notification?.title || data?.title || 'MINI X';
     const body = data?.notification?.body || data?.body || data?.message || '';
+    const image = data?.notification?.image || data?.image || data?.imageUrl || undefined;
     if (!body) return;
-    event.waitUntil(
-      self.registration.showNotification(title, {
-        body,
-        icon: '/icon.svg',
-        badge: '/icon.svg',
-        tag: data?.tag || 'minix-push',
-        renotify: true,
-        vibrate: [200, 100, 200],
-        data: { url: data?.url || '/' },
-      }),
-    );
+    const opts = {
+      body,
+      icon: APP_LOGO_ICON,
+      badge: APP_LOGO_ICON,
+      tag: data?.tag || 'minix-push',
+      renotify: true,
+      vibrate: [200, 100, 200],
+      data: { url: data?.url || '/' },
+    };
+    if (image) opts.image = image;
+    event.waitUntil(self.registration.showNotification(title, opts));
   } catch {
     const text = event.data.text();
     event.waitUntil(
       self.registration.showNotification('MINI X', {
         body: text,
-        icon: '/icon.svg',
-        badge: '/icon.svg',
+        icon: APP_LOGO_ICON,
+        badge: APP_LOGO_ICON,
         vibrate: [200, 100, 200],
         data: { url: '/' },
       }),

@@ -146,6 +146,7 @@ interface AdminPanelProps {
     recipientIds: string[];
     title: string;
     message: string;
+    imageUrl?: string;
     category: 'rewards' | 'payouts' | 'account';
   }) => Promise<number>;
   onSaveAutoNotify: (config: AutoNotifyConfig) => Promise<void>;

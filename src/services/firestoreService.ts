@@ -205,10 +205,13 @@ export async function adminSendNotification(params: {
   recipientIds: string[];
   title: string;
   message: string;
+  imageUrl?: string;
   category: 'rewards' | 'payouts' | 'account';
 }): Promise<number> {
   const cleanTitle = params.title.trim().slice(0, 100);
   const cleanMsg = params.message.trim().slice(0, 500);
+  const rawImg = (params.imageUrl || '').trim().slice(0, 500);
+  const cleanImageUrl = /^https?:\/\//i.test(rawImg) ? rawImg : '';
   if (!cleanTitle || !cleanMsg) {
     throw new Error('Title and message are required.');
   }
@@ -227,7 +230,7 @@ export async function adminSendNotification(params: {
       const batch = writeBatch(db);
       for (const uid of chunk) {
         const notifId = makeDocId('adm');
-        batch.set(doc(db, 'users', uid, 'notifications', notifId), {
+        const payload: Record<string, unknown> = {
           id: notifId,
           userId: uid,
           title: cleanTitle,
@@ -235,7 +238,9 @@ export async function adminSendNotification(params: {
           category: params.category,
           isRead: false,
           createdAt: now,
-        });
+        };
+        if (cleanImageUrl) payload.imageUrl = cleanImageUrl;
+        batch.set(doc(db, 'users', uid, 'notifications', notifId), payload);
       }
       await batch.commit();
       sentCount += chunk.length;

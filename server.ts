@@ -155,6 +155,7 @@ async function startServer(): Promise<void> {
     const body = req.body as {
       title?: unknown;
       message?: unknown;
+      imageUrl?: unknown;
       target?: unknown;
       recipientIds?: unknown;
       url?: unknown;
@@ -162,6 +163,8 @@ async function startServer(): Promise<void> {
 
     const title = typeof body.title === 'string' ? body.title.trim().slice(0, 100) : '';
     const message = typeof body.message === 'string' ? body.message.trim().slice(0, 500) : '';
+    const rawImage = typeof body.imageUrl === 'string' ? body.imageUrl.trim().slice(0, 500) : '';
+    const safeImageUrl = /^https:\/\//i.test(rawImage) ? rawImage : '';
     const target = body.target === 'users' ? 'users' : 'all';
 
     if (!title || !message) {
@@ -189,7 +192,15 @@ async function startServer(): Promise<void> {
       headings: { en: title },
       contents: { en: message },
       target_channel: 'push',
+      small_icon: 'ic_stat_minix',
+      large_icon: 'ic_launcher',
+      android_accent_color: 'FFF5B727',
     };
+
+    if (safeImageUrl) {
+      oneSignalPayload.big_picture = safeImageUrl;
+      oneSignalPayload.chrome_web_image = safeImageUrl;
+    }
 
     if (target === 'users') {
       oneSignalPayload.include_aliases = { external_id: safeIds };
@@ -199,7 +210,7 @@ async function startServer(): Promise<void> {
 
     if (typeof body.url === 'string' && body.url.startsWith('/') && !body.url.startsWith('//')) {
       oneSignalPayload.web_url = undefined;
-      oneSignalPayload.data = { path: body.url.slice(0, 120) };
+      oneSignalPayload.data = { path: body.url.slice(0, 120), imageUrl: safeImageUrl || undefined };
     }
 
     const authScheme = restKey.startsWith('os_v2_') ? `Key ${restKey}` : `Basic ${restKey}`;

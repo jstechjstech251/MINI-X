@@ -24,6 +24,7 @@ import { WalletScreen } from './components/screens/WalletScreen';
 import { BottomNav, PRIMARY_TABS } from './components/ui/BottomNav';
 import { BrandMark } from './components/ui/BrandMark';
 import { Dialog } from './components/ui/Dialog';
+import { ExitConfirmDialog } from './components/ui/ExitConfirmDialog';
 import { Toast, type ToastMessage } from './components/ui/Toast';
 import {
   createInitialMiniXState,
@@ -84,6 +85,13 @@ import {
   sendOneSignalPushFromAdmin,
   showLocalMobileNotification,
 } from './services/pushNotificationService';
+import {
+  clearActiveRouteState,
+  exitNativeApp,
+  restoreActiveRouteState,
+  saveActiveRouteState,
+  subscribeNativeBackButton,
+} from './services/nativeAppService';
 import { getScheduleAlertState } from './services/schedule';
 import type {
   AdminAlert,
@@ -126,6 +134,7 @@ export default function App() {
   const [previousScreen, setPreviousScreen] = useState<UserScreenId>('home');
   const [pendingTaskHub, setPendingTaskHub] = useState<'wb' | 'tg' | 'app' | 'promo' | null>(null);
   const [screenIndexOpen, setScreenIndexOpen] = useState(false);
+  const [exitDialogOpen, setExitDialogOpen] = useState(false);
   const [hideMobileHeader, setHideMobileHeader] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const userNotifInitRef = useRef(false);
@@ -133,6 +142,74 @@ export default function App() {
   const adminAlertInitRef = useRef(false);
   const seenAdminAlertIdsRef = useRef<Set<string>>(new Set());
   const autoAlertInFlightRef = useRef<Set<string>>(new Set());
+  const adminTaskAlertsEnabledRef = useRef<boolean>(true);
+  const backStateRef = useRef({
+    firebaseUid: null as string | null,
+    appMode: 'user' as AppMode,
+    screen: 'splash' as UserScreenId,
+    previousScreen: 'home' as UserScreenId,
+    screenIndexOpen: false,
+    exitDialogOpen: false,
+  });
+
+  useEffect(() => {
+    adminTaskAlertsEnabledRef.current =
+      state.taskSettings.autoNotify?.adminTaskAlerts ?? true;
+  }, [state.taskSettings.autoNotify?.adminTaskAlerts]);
+
+  useEffect(() => {
+    backStateRef.current = {
+      firebaseUid,
+      appMode,
+      screen,
+      previousScreen,
+      screenIndexOpen,
+      exitDialogOpen,
+    };
+  }, [firebaseUid, appMode, screen, previousScreen, screenIndexOpen, exitDialogOpen]);
+
+  // Save active screen & hub so switching to WhatsApp/Instagram/Play Store resumes right where user left off
+  useEffect(() => {
+    if (!authReady || !firebaseUid || appMode !== 'user') return;
+    saveActiveRouteState(screen, pendingTaskHub ?? undefined);
+  }, [authReady, firebaseUid, appMode, screen, pendingTaskHub]);
+
+  // Smart Android Back button handler (go back inside app; show 3D Exit dialog only at root)
+  useEffect(() => {
+    return subscribeNativeBackButton(() => {
+      const cur = backStateRef.current;
+      if (cur.exitDialogOpen) {
+        setExitDialogOpen(false);
+        return;
+      }
+      if (cur.screenIndexOpen) {
+        setScreenIndexOpen(false);
+        return;
+      }
+      if (!cur.firebaseUid) {
+        if (cur.screen === 'onboarding') {
+          setScreen('splash');
+          return;
+        }
+        setExitDialogOpen(true);
+        return;
+      }
+      if (cur.appMode === 'admin') {
+        setAppMode('user');
+        return;
+      }
+      if (cur.screen !== 'home') {
+        const target =
+          cur.previousScreen && cur.previousScreen !== cur.screen && cur.previousScreen !== 'splash' && cur.previousScreen !== 'onboarding' && cur.previousScreen !== 'auth'
+            ? cur.previousScreen
+            : 'home';
+        setPreviousScreen('home');
+        setScreen(target);
+        return;
+      }
+      setExitDialogOpen(true);
+    });
+  }, []);
 
   const isAdmin = isAuthorizedAdminEmail(firebaseEmail);
 
@@ -156,9 +233,19 @@ export default function App() {
         }
         setFirebaseUid(fbUser.uid);
         setFirebaseEmail(fbUser.email);
-        setScreen((prev) =>
-          prev === 'splash' || prev === 'onboarding' || prev === 'auth' ? 'home' : prev,
-        );
+        const restored = restoreActiveRouteState();
+        if (restored) {
+          setScreen((prev) =>
+            prev === 'splash' || prev === 'onboarding' || prev === 'auth' ? restored.screen : prev,
+          );
+          if (restored.screen === 'tasks' && restored.hub) {
+            setPendingTaskHub(restored.hub);
+          }
+        } else {
+          setScreen((prev) =>
+            prev === 'splash' || prev === 'onboarding' || prev === 'auth' ? 'home' : prev,
+          );
+        }
       } else {
         setFirebaseUid(null);
         setFirebaseEmail(null);
@@ -342,6 +429,7 @@ export default function App() {
                   void showLocalMobileNotification({
                     title: n.title,
                     body: n.message,
+                    imageUrl: n.imageUrl,
                     tag: `minix-ntf-${n.id}`,
                   });
                 }
@@ -584,11 +672,13 @@ export default function App() {
                   seenAdminAlertIdsRef.current.add(a.id);
                   if (!a.isRead) {
                     showToast(`${a.title}: ${a.message}`, 'info');
-                    void showLocalMobileNotification({
-                      title: a.title,
-                      body: a.message,
-                      tag: `minix-adm-${a.id}`,
-                    });
+                    if (adminTaskAlertsEnabledRef.current) {
+                      void showLocalMobileNotification({
+                        title: a.title,
+                        body: a.message,
+                        tag: `minix-adm-${a.id}`,
+                      });
+                    }
                   }
                 }
               }
@@ -791,6 +881,7 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
+    clearActiveRouteState();
     await signOut(auth);
     setAppMode('user');
     setScreen('auth');
@@ -846,6 +937,14 @@ export default function App() {
           (screen !== 'splash' && screen !== 'onboarding')) && (
           <AuthScreen onSignedIn={() => navigateTo('home')} />
         )}
+        <ExitConfirmDialog
+          open={exitDialogOpen}
+          onCancel={() => setExitDialogOpen(false)}
+          onExit={() => {
+            setExitDialogOpen(false);
+            void exitNativeApp();
+          }}
+        />
         <Toast toast={toast} onDismiss={() => setToast(null)} />
       </div>
     );
@@ -896,6 +995,7 @@ export default function App() {
             const pushRes = await sendOneSignalPushFromAdmin({
               title: params.title,
               message: params.message,
+              imageUrl: params.imageUrl,
               target,
               recipientIds: target === 'users' ? params.recipientIds : undefined,
               url: '/',
@@ -1191,6 +1291,15 @@ export default function App() {
           ))}
         </div>
       </Dialog>
+
+      <ExitConfirmDialog
+        open={exitDialogOpen}
+        onCancel={() => setExitDialogOpen(false)}
+        onExit={() => {
+          setExitDialogOpen(false);
+          void exitNativeApp();
+        }}
+      />
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />
     </div>

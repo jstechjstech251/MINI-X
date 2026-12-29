@@ -46,16 +46,19 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Install Capacitor, Firebase Native Auth & sync Android project
+      - name: Install Capacitor, Firebase Auth, Push, Local Alerts, App & sync Android project
         run: |
-          npm install --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor-firebase/authentication@7
+          npm install --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor-firebase/authentication@7 @capacitor/local-notifications@7 @capacitor/push-notifications@7 @capacitor/app@7
           if [ ! -d "android" ]; then
             npx cap add android
           fi
           npx cap sync android
           echo "=== Registered Capacitor Plugins ==="
           cat android/app/src/main/assets/capacitor.plugins.json
-          grep -q "FirebaseAuthentication" android/app/src/main/assets/capacitor.plugins.json || (echo "ERROR: FirebaseAuthentication plugin missing from capacitor.plugins.json!" && exit 1)
+          grep -q "FirebaseAuthentication" android/app/src/main/assets/capacitor.plugins.json || (echo "ERROR: FirebaseAuthentication plugin missing!" && exit 1)
+          grep -q "LocalNotifications" android/app/src/main/assets/capacitor.plugins.json || (echo "ERROR: LocalNotifications plugin missing!" && exit 1)
+          grep -q "PushNotifications" android/app/src/main/assets/capacitor.plugins.json || (echo "ERROR: PushNotifications plugin missing!" && exit 1)
+          grep -q "AppPlugin" android/app/src/main/assets/capacitor.plugins.json || (echo "ERROR: Capacitor App plugin missing!" && exit 1)
 
       - name: Generate MINI X App Icons & Dark Splash Screen
         run: |
@@ -136,22 +139,60 @@ jobs:
               canvas.paste(emblem, ((w - emblem_size) // 2, (h - emblem_size) // 2))
               canvas.save(splash, "PNG")
 
-          print("Generated all MINI X Android launcher icons & dark splash screens!")
+          # Generate clean monochrome white notification status bar icon (ic_stat_minix.png)
+          drawable_dir = res_root / "drawable"
+          drawable_dir.mkdir(parents=True, exist_ok=True)
+          notif = Image.new("RGBA", (96, 96), (0, 0, 0, 0))
+          nd = ImageDraw.Draw(notif)
+          # Stylized M-crown diamond emblem silhouette for Android status bar
+          nd.polygon([(14, 70), (14, 30), (34, 48), (48, 22), (62, 48), (82, 30), (82, 70), (68, 70), (68, 52), (48, 70), (28, 52), (28, 70)], fill=(255, 255, 255, 255))
+          nd.rectangle([(14, 74), (82, 82)], fill=(255, 255, 255, 255))
+          notif.save(drawable_dir / "ic_stat_minix.png", "PNG")
+
+          print("Generated all MINI X Android launcher icons, notification icon & dark splash screens!")
           PY
 
-      - name: Configure AndroidManifest for Play Store & external links
+      - name: Configure AndroidManifest for Play Store, external links & notifications
         run: |
           python3 - <<'PY'
           from pathlib import Path
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           text = manifest.read_text(encoding="utf-8")
 
-          if "android.permission.INTERNET" not in text:
+          perms = [
+              'android.permission.INTERNET',
+              'android.permission.POST_NOTIFICATIONS',
+              'android.permission.VIBRATE',
+          ]
+          for perm in perms:
+              if perm not in text:
+                  text = text.replace(
+                      "    <application",
+                      f'    <uses-permission android:name="{perm}" />\n    <application',
+                      1,
+                  )
+
+          if "alwaysRetainTaskState" not in text:
               text = text.replace(
-                  "<application",
-                  '    <uses-permission android:name="android.permission.INTERNET" />\n\n    <application',
+                  'android:launchMode="singleTask"',
+                  'android:launchMode="singleTask"\n            android:alwaysRetainTaskState="true"',
                   1,
               )
+
+          if "default_notification_channel_id" not in text:
+              fcm_meta = (
+                  '        <meta-data\n'
+                  '            android:name="com.google.firebase.messaging.default_notification_icon"\n'
+                  '            android:resource="@drawable/ic_stat_minix" />\n'
+                  '        <meta-data\n'
+                  '            android:name="com.google.firebase.messaging.default_notification_color"\n'
+                  '            android:resource="@color/ic_launcher_background" />\n'
+                  '        <meta-data\n'
+                  '            android:name="com.google.firebase.messaging.default_notification_channel_id"\n'
+                  '            android:value="minix_alerts" />\n'
+                  '    </application>'
+              )
+              text = text.replace("    </application>", fcm_meta, 1)
 
           if "<queries>" not in text:
               queries = (

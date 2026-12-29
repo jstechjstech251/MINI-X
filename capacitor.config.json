@@ -17,6 +17,10 @@
       "skipNativeAuth": true,
       "providers": ["google.com"]
     },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_minix",
+      "iconColor": "#F5B727"
+    },
     "SplashScreen": {
       "backgroundColor": "#080412",
       "launchShowDuration": 800,

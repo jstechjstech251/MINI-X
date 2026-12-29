@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BellOff,
@@ -10,8 +10,10 @@ import {
   Shield,
   Smartphone,
 } from 'lucide-react';
+import { APP_ASSETS } from '../../constants/assets';
 import { formatRelativeDate, formatTimeShort } from '../../services/currency';
 import {
+  checkNotificationPermissionAsync,
   enableMobileNotifications,
   getNotificationPermission,
   showLocalMobileNotification,
@@ -52,6 +54,11 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
   const [filter, setFilter] = useState<'all' | AppNotification['category']>('all');
   const [permState, setPermState] = useState<NotificationPermState>(() => getNotificationPermission());
   const [enabling, setEnabling] = useState(false);
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    void checkNotificationPermissionAsync().then(setPermState);
+  }, []);
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
   const filtered = useMemo(
@@ -226,8 +233,12 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
                 item.isRead ? 'hover:bg-white/[0.02]' : 'bg-[#2B145B]/55 hover:bg-[#351A6E]/65'
               }`}
             >
-              <div className="h-9 w-9 rounded-xl bg-[#140A2B] border border-purple-400/25 flex items-center justify-center shrink-0 mt-0.5">
-                {iconFor(item.category)}
+              <div className="h-10 w-10 rounded-xl bg-[#140A2B] border border-[#F5B727]/35 flex items-center justify-center shrink-0 mt-0.5 overflow-hidden">
+                <img
+                  src={APP_ASSETS.appIcon}
+                  alt="MINI X"
+                  className="h-full w-full object-cover"
+                />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
@@ -239,8 +250,24 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
                   )}
                 </div>
                 <p className="mt-1 text-xs text-[#C3B8DE] leading-relaxed">{item.message}</p>
-                <div className="mt-1.5 text-[11px] text-[#8E82AA]">
-                  {formatRelativeDate(item.createdAt)} · {formatTimeShort(item.createdAt)}
+                {item.imageUrl && !brokenImages[item.id] && (
+                  <div className="mt-2.5 rounded-xl overflow-hidden border border-white/10 bg-[#0D061C] max-w-sm">
+                    <img
+                      src={item.imageUrl}
+                      alt={item.title}
+                      referrerPolicy="no-referrer"
+                      onError={() =>
+                        setBrokenImages((prev) => ({ ...prev, [item.id]: true }))
+                      }
+                      className="w-full max-h-48 object-cover"
+                    />
+                  </div>
+                )}
+                <div className="mt-1.5 flex items-center gap-2 text-[11px] text-[#8E82AA]">
+                  {iconFor(item.category)}
+                  <span>
+                    {formatRelativeDate(item.createdAt)} · {formatTimeShort(item.createdAt)}
+                  </span>
                 </div>
               </div>
             </button>

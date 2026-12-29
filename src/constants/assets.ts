@@ -8,4 +8,5 @@ export const APP_ASSETS = {
   onboardCoins: '/src/assets/images/minix_onboard_coins_1798466389282.jpg',
   onboardTasks: '/src/assets/images/minix_onboard_tasks_1798466389215.jpg',
   onboardPayouts: '/src/assets/images/minix_onboard_payouts_1798466388963.jpg',
+  exitDialog3d: '/src/assets/images/minix_exit_dialog_3d_1798540534379.jpg',
 } as const;

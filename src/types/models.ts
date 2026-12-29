@@ -339,6 +339,7 @@ export interface AppNotification {
   userId: string;
   title: string;
   message: string;
+  imageUrl?: string;
   category: 'rewards' | 'payouts' | 'account';
   isRead: boolean;
   createdAt: string;
