@@ -9,8 +9,6 @@ import {
   Send,
   Smartphone,
   Ticket,
-  Video,
-  Volume2,
 } from 'lucide-react';
 import { formatCoins } from '../../services/currency';
 import { evaluateScheduleWindow, getTodayIstKey } from '../../services/schedule';
@@ -291,8 +289,6 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     },
   ];
 
-  const filteredTasks = otherActiveTasks;
-
   return (
     <div className="space-y-5 animate-fade-up">
       {/* Header */}
@@ -450,97 +446,6 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         </div>
       )}
 
-      {/* App Task List */}
-      {filteredTasks.length > 0 && (
-        <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base sm:text-lg font-bold text-white">App Tasks</h2>
-            <button
-              type="button"
-              onClick={() => setHub('app')}
-              className="min-h-[30px] px-3 rounded-full bg-[#24134A] border border-purple-400/35 hover:border-[#F5B727]/60 text-xs font-bold text-[#FFE066] inline-flex items-center gap-1 cursor-pointer transition-colors"
-            >
-              <span>See All ({filteredTasks.length})</span>
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-
-          <div className="space-y-2.5">
-              {filteredTasks.map((task) => {
-                const sub = submissionByTaskId.get(task.id);
-                const thumb =
-                  task.taskImageUrl || (task.demoMediaType === 'image' ? task.demoMediaUrl : '');
-                const hasVideo = Boolean(
-                  task.taskVideoUrl || (task.demoMediaType === 'video' && task.demoMediaUrl),
-                );
-                const hasVoice = Boolean(task.voiceGuideUrl);
-                return (
-                  <button
-                    key={task.id}
-                    type="button"
-                    onClick={() => setActiveTaskId(task.id)}
-                    className="w-full min-h-[72px] px-3.5 py-3 rounded-2xl bg-gradient-to-r from-[#211147]/95 to-[#150B2E]/95 border border-purple-400/25 hover:border-[#F5B727]/50 flex items-center justify-between gap-3 text-left transition-all cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      {thumb && (
-                        <img
-                          src={thumb}
-                          alt={task.title}
-                          className="h-12 w-12 rounded-xl object-cover border border-purple-400/25 shrink-0"
-                        />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm sm:text-base font-bold text-white truncate">
-                          {task.title}
-                        </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#C3B8DE]">
-                          <span className="uppercase">
-                            {task.appSection === 'review_earn'
-                              ? 'Review & Earn'
-                              : task.appSection === 'follow_join'
-                                ? 'Follow & Join'
-                                : task.appSection === 'app_download'
-                                  ? 'App Download'
-                                  : task.category}
-                          </span>
-                          {hasVideo && (
-                            <span className="inline-flex items-center gap-0.5 text-[#FDA4AF]">
-                              <Video className="h-3 w-3" /> Video
-                            </span>
-                          )}
-                          {hasVoice && (
-                            <span className="inline-flex items-center gap-0.5 text-[#6EE7B7]">
-                              <Volume2 className="h-3 w-3" /> Voice
-                            </span>
-                          )}
-                          {sub && (
-                            <span
-                              className={`font-semibold capitalize ${
-                                sub.status === 'approved'
-                                  ? 'text-[#34D399]'
-                                  : sub.status === 'rejected'
-                                    ? 'text-[#FCA5A5]'
-                                    : 'text-[#FBBF24]'
-                              }`}
-                            >
-                              · {sub.status}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="px-3 py-1 rounded-full bg-[#3A280A] border border-[#F5B727]/50 font-mono tabular-nums text-xs sm:text-sm font-bold text-[#FFE066]">
-                        {task.rewardLabel || `+${formatCoins(task.rewardCoins)}`}
-                      </span>
-                      <ChevronRight className="h-4 w-4 text-[#C4A8FF]" />
-                    </div>
-                  </button>
-                );
-              })}
-          </div>
-        </section>
-      )}
     </div>
   );
 };

@@ -9,6 +9,7 @@ import {
   Copy,
   ExternalLink,
   ImagePlus,
+  Lock,
   MessageSquare,
   Phone,
   Play,
@@ -22,6 +23,7 @@ import { formatCoins, formatRelativeDate, formatTimeShort } from '../../services
 import {
   buildExternalLaunchHref,
   isPlayStoreUrl,
+  normalizeStartUrl,
   toSafeHttpUrl,
   toSafeMediaUrl,
 } from '../../services/externalLinks';
@@ -66,12 +68,25 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
   const [copiedText, setCopiedText] = useState<string | null>(null);
   const [showVideo, setShowVideo] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
+  const [hasStartedTask, setHasStartedTask] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(`minix_started_task_${task.id}`) === '1';
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     setShowVideo(false);
     setVideoFailed(false);
     setProofImageUrl('');
     setZoomImageUrl(null);
+    setError(null);
+    try {
+      setHasStartedTask(window.localStorage.getItem(`minix_started_task_${task.id}`) === '1');
+    } catch {
+      setHasStartedTask(false);
+    }
   }, [task.id]);
 
   useEffect(() => {
@@ -101,6 +116,11 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
 
     if (windowClosed) {
       setError(`This task is currently closed. ${scheduleStatus?.reason ?? ''}`);
+      return;
+    }
+
+    if (task.category === 'app' && !hasStartedTask) {
+      setError('Pehle "Start Task" button par click karke task start karein.');
       return;
     }
 
@@ -178,7 +198,7 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
               ? 'Follow & Join'
               : 'App Download';
 
-  const safeStartUrl = toSafeHttpUrl(task.downloadUrl);
+  const safeStartUrl = normalizeStartUrl(task.downloadUrl);
   const externalStartHref = buildExternalLaunchHref(safeStartUrl);
   const isPlayStoreOffer = isPlayStoreUrl(safeStartUrl);
   const imageSrc = toSafeMediaUrl(
@@ -192,6 +212,24 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
   const submissionProofSrc = toSafeMediaUrl(submission?.proofImageUrl);
   const showProofScreenshotInput =
     task.category === 'app' || task.requireProof || Boolean(demoScreenshotSrc);
+  const singleRulesText = (
+    task.rulesText ||
+    task.instructions ||
+    task.description ||
+    task.steps.join('\n')
+  ).trim();
+  const isProofUnlocked = task.category !== 'app' || hasStartedTask;
+
+  const markTaskStarted = () => {
+    setHasStartedTask(true);
+    setError(null);
+    try {
+      window.localStorage.setItem(`minix_started_task_${task.id}`, '1');
+    } catch {
+      // ignore storage quota errors
+    }
+    onNotify('Task start ho gaya! App complete karke screenshot upload karein.', 'success');
+  };
 
   return (
     <div className="space-y-6 animate-fade-up">
@@ -513,71 +551,71 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
               )}
             </div>
 
-            <p className="text-sm text-[#B4ABCA] leading-relaxed">{task.description}</p>
-
-            {task.instructions && (
+            {singleRulesText && (
               <div className="rounded-xl bg-[#0D0A14] hairline-border p-4">
-                <div className="text-xs font-semibold text-[#F0D27D] mb-1">Instructions</div>
-                <p className="text-sm text-[#B4ABCA] leading-relaxed whitespace-pre-wrap">
-                  {task.instructions}
+                <div className="text-xs font-semibold text-[#F0D27D] mb-1.5">Rules</div>
+                <p className="text-sm text-[#E4DDF5] leading-relaxed whitespace-pre-wrap">
+                  {singleRulesText}
                 </p>
               </div>
             )}
 
-            {task.rulesText && (
-              <div className="rounded-xl bg-[#0D0A14] hairline-border p-4">
-                <div className="text-xs font-semibold text-[#B79CED] mb-1">Rules</div>
-                <p className="text-sm text-[#B4ABCA] leading-relaxed whitespace-pre-wrap">
-                  {task.rulesText}
-                </p>
-              </div>
-            )}
-
-            {task.steps.length > 0 && (
+            {/* App Task Start Link — always required & opens outside the app */}
+            {task.category === 'app' && (
               <div className="space-y-2 pt-1">
-                <div className="text-xs font-semibold text-[#F6F4FA]">Steps</div>
-                <ol className="space-y-2">
-                  {task.steps.map((step, i) => (
-                    <li key={i} className="flex items-start gap-2.5 text-sm text-[#B4ABCA]">
-                      <span className="font-mono tabular-nums text-xs text-[#F0D27D] mt-0.5 shrink-0">
-                        0{i + 1}.
+                {safeStartUrl ? (
+                  <>
+                    <a
+                      href={externalStartHref}
+                      target="_blank"
+                      rel="noopener noreferrer external"
+                      onClick={markTaskStarted}
+                      className={`w-full min-h-[52px] px-5 rounded-xl text-sm font-extrabold flex items-center justify-center gap-2 transition-all ${
+                        hasStartedTask
+                          ? 'bg-[#102A22] border border-[#34D399]/55 text-[#6EE7B7] hover:brightness-110'
+                          : 'gold-gradient-bg text-[#1A0D02] shadow-[0_8px_22px_-8px_rgba(245,183,39,0.85)] hover:brightness-105'
+                      }`}
+                    >
+                      {hasStartedTask ? (
+                        <>
+                          <CheckCircle2 className="h-4 w-4" />
+                          <span>Task Started — Open Link Again</span>
+                          <ExternalLink className="h-4 w-4" />
+                        </>
+                      ) : (
+                        <>
+                          <Play className="h-4 w-4 fill-current" />
+                          <span>Start Task</span>
+                          <ExternalLink className="h-4 w-4" />
+                        </>
+                      )}
+                    </a>
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <span className="text-[11px] text-[#B4ABCA]">
+                        {isPlayStoreOffer ? 'Opens Google Play Store' : 'Opens outside MINI X'}
                       </span>
-                      <span>{step}</span>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            )}
-
-            {/* App Task Download/Start Link — always opens outside the app */}
-            {task.category === 'app' && safeStartUrl && (
-              <div className="space-y-2">
-                <a
-                  href={externalStartHref}
-                  target="_blank"
-                  rel="noopener noreferrer external"
-                  className="w-full min-h-[50px] px-5 rounded-xl bg-gradient-to-r from-[#2E1666] to-[#1E1045] hairline-gold text-sm font-bold text-[#FFE066] flex items-center justify-center gap-2 hover:brightness-110 transition-all"
-                >
-                  <span>Start {task.appName || 'Task Offer'}</span>
-                  <ExternalLink className="h-4 w-4" />
-                </a>
-                <div className="flex items-center justify-between gap-2 px-1">
-                  <span className="text-[11px] text-[#B4ABCA]">
-                    Opens outside app · {isPlayStoreOffer ? 'Google Play Store' : 'External Browser'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(safeStartUrl)}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#C4A8FF] hover:text-[#FFE066] cursor-pointer transition-colors"
-                  >
-                    {copiedText === safeStartUrl ? (
-                      <Check className="h-3 w-3 text-[#34D399]" />
-                    ) : (
-                      <Copy className="h-3 w-3" />
-                    )}
-                    <span>{copiedText === safeStartUrl ? 'Copied' : 'Copy Link'}</span>
-                  </button>
-                </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(safeStartUrl)}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#C4A8FF] hover:text-[#FFE066] cursor-pointer transition-colors"
+                      >
+                        {copiedText === safeStartUrl ? (
+                          <Check className="h-3 w-3 text-[#34D399]" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        <span>{copiedText === safeStartUrl ? 'Copied' : 'Copy Link'}</span>
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-xl p-3.5 bg-[#2B1218] border border-[#F87171]/35 flex items-start gap-2.5 text-xs text-[#FCA5A5]">
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>
+                      Is task me Start Link set nahi hai. Admin panel me Edit karke Start Link save karein.
+                    </span>
+                  </div>
+                )}
               </div>
             )}
           </Card>
@@ -659,101 +697,118 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
             </div>
           )}
 
-          {/* User Proof Screenshot Upload */}
-          {showProofScreenshotInput && (
-            <div className="space-y-2">
-              <div className="text-xs font-semibold text-[#E9D5FF]">
-                Upload Proof Screenshot {task.requireProof ? '(Gallery)' : '(Optional)'}
+          {/* Locked Proof Upload & Submit until Start Task is clicked */}
+          {!isProofUnlocked ? (
+            <div className="rounded-2xl p-5 bg-[#120A28] border border-dashed border-[#F5B727]/45 text-center space-y-2">
+              <div className="h-11 w-11 rounded-full bg-[#3A280A] border border-[#F5B727]/45 text-[#FFE066] flex items-center justify-center mx-auto">
+                <Lock className="h-5 w-5" />
               </div>
-              {proofImageUrl ? (
-                <div className="relative rounded-2xl overflow-hidden border border-[#34D399]/45 bg-[#090514]">
-                  <img
-                    src={proofImageUrl}
-                    alt="Your proof screenshot"
-                    onClick={() => setZoomImageUrl(proofImageUrl)}
-                    className="w-full max-h-56 object-contain cursor-pointer"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setProofImageUrl('')}
-                    aria-label="Remove proof screenshot"
-                    className="absolute top-2.5 right-2.5 h-8 w-8 rounded-full bg-black/75 border border-white/25 text-white inline-flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
+              <div className="text-sm font-bold text-white">
+                Pehle &quot;Start Task&quot; button click karein
+              </div>
+              <p className="text-xs text-[#C3B8DE] leading-relaxed">
+                Task start karne ke baad yahan Proof Screenshot upload aur Confirm &amp; Submit button unlock ho jayega.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* User Proof Screenshot Upload */}
+              {showProofScreenshotInput && (
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold text-[#E9D5FF]">
+                    Upload Proof Screenshot {task.requireProof ? '(Gallery)' : '(Optional)'}
+                  </div>
+                  {proofImageUrl ? (
+                    <div className="relative rounded-2xl overflow-hidden border border-[#34D399]/45 bg-[#090514]">
+                      <img
+                        src={proofImageUrl}
+                        alt="Your proof screenshot"
+                        onClick={() => setZoomImageUrl(proofImageUrl)}
+                        className="w-full max-h-56 object-contain cursor-pointer"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setProofImageUrl('')}
+                        aria-label="Remove proof screenshot"
+                        className="absolute top-2.5 right-2.5 h-8 w-8 rounded-full bg-black/75 border border-white/25 text-white inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <label className="w-full min-h-[54px] rounded-2xl bg-[#120A28] border border-dashed border-[#A855F7]/65 flex items-center justify-center gap-2 text-sm font-semibold text-[#E9D5FF] cursor-pointer hover:border-[#F5B727]/75 transition-colors">
+                      <ImagePlus className="h-4 w-4 text-[#FFE066]" />
+                      <span>
+                        {processingProofImg
+                          ? 'Preparing Screenshot…'
+                          : 'Select Screenshot from Gallery'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleSelectProofScreenshot}
+                        className="hidden"
+                        disabled={processingProofImg}
+                      />
+                    </label>
+                  )}
                 </div>
-              ) : (
-                <label className="w-full min-h-[54px] rounded-2xl bg-[#120A28] border border-dashed border-[#A855F7]/65 flex items-center justify-center gap-2 text-sm font-semibold text-[#E9D5FF] cursor-pointer hover:border-[#F5B727]/75 transition-colors">
-                  <ImagePlus className="h-4 w-4 text-[#FFE066]" />
-                  <span>
-                    {processingProofImg
-                      ? 'Preparing Screenshot…'
-                      : 'Select Screenshot from Gallery'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleSelectProofScreenshot}
-                    className="hidden"
-                    disabled={processingProofImg}
-                  />
-                </label>
               )}
-            </div>
-          )}
 
-          {/* App Task Proof Input */}
-          {task.requireProof && (
-            <div>
-              <label
-                htmlFor="task-proof-input"
-                className="block text-xs font-medium text-[#B4ABCA] mb-1.5"
+              {/* App Task Proof Input */}
+              {task.requireProof && (
+                <div>
+                  <label
+                    htmlFor="task-proof-input"
+                    className="block text-xs font-medium text-[#B4ABCA] mb-1.5"
+                  >
+                    {task.proofLabel || 'Completion Proof (Username / Reference ID)'}
+                  </label>
+                  <input
+                    id="task-proof-input"
+                    type="text"
+                    value={proofText}
+                    onChange={(e) => setProofText(e.target.value)}
+                    placeholder="Enter proof details (ya upar screenshot upload karein)"
+                    className="w-full min-h-[48px] px-4 rounded-xl bg-[#110E19] hairline-border text-sm text-[#F6F4FA] placeholder:text-[#6B6280] focus:border-[#D4AF37]"
+                  />
+                </div>
+              )}
+
+              {windowClosed && (
+                <div className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-[#27161E] border border-[#F87171]/30 text-xs text-[#FCA5A5]">
+                  <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>
+                    This task is closed right now. {scheduleStatus?.windowLabel}.
+                  </span>
+                </div>
+              )}
+
+              {error && (
+                <div
+                  className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-[#2B1218] border border-[#F87171]/30 text-xs text-[#FCA5A5]"
+                  role="alert"
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting || processingProofImg || windowClosed}
+                className="w-full min-h-[54px] rounded-2xl violet-cta-bg text-white font-bold text-base inline-flex items-center justify-center gap-2 hover:brightness-110 transition-all cursor-pointer disabled:opacity-50"
               >
-                {task.proofLabel || 'Completion Proof (Username / Reference ID)'}
-              </label>
-              <input
-                id="task-proof-input"
-                type="text"
-                value={proofText}
-                onChange={(e) => setProofText(e.target.value)}
-                placeholder="Enter proof details (ya upar screenshot upload karein)"
-                className="w-full min-h-[48px] px-4 rounded-xl bg-[#110E19] hairline-border text-sm text-[#F6F4FA] placeholder:text-[#6B6280] focus:border-[#D4AF37]"
-              />
-            </div>
+                <span>
+                  {windowClosed
+                    ? 'Currently Closed'
+                    : submitting
+                      ? 'Submitting…'
+                      : 'Confirm & Submit'}
+                </span>
+              </button>
+            </>
           )}
-
-          {windowClosed && (
-            <div className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-[#27161E] border border-[#F87171]/30 text-xs text-[#FCA5A5]">
-              <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
-              <span>
-                This task is closed right now. {scheduleStatus?.windowLabel}.
-              </span>
-            </div>
-          )}
-
-          {error && (
-            <div
-              className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-[#2B1218] border border-[#F87171]/30 text-xs text-[#FCA5A5]"
-              role="alert"
-            >
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={submitting || processingProofImg || windowClosed}
-            className="w-full min-h-[54px] rounded-2xl violet-cta-bg text-white font-bold text-base inline-flex items-center justify-center gap-2 hover:brightness-110 transition-all cursor-pointer disabled:opacity-50"
-          >
-            <span>
-              {windowClosed
-                ? 'Currently Closed'
-                : submitting
-                  ? 'Submitting…'
-                  : 'Confirm & Submit'}
-            </span>
-          </button>
         </form>
       )}
 

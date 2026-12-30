@@ -11,6 +11,35 @@ export const toSafeHttpUrl = (raw?: string | null): string => {
   }
 };
 
+/**
+ * Safely normalizes user-pasted Start Links (e.g. from Android clipboard/Translate):
+ * - Extracts the first https:// or http:// URL if surrounded by extra text
+ * - Auto-prepends https:// for bare domains like play.google.com/store/apps/...
+ * - Strictly rejects unsafe schemes (javascript:, data:, vbscript:, etc.)
+ */
+export const normalizeStartUrl = (raw?: string | null): string => {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+
+  const embedded = trimmed.match(/https?:\/\/[^\s<>"']+/i);
+  if (embedded?.[0]) {
+    return toSafeHttpUrl(embedded[0]);
+  }
+
+  const direct = toSafeHttpUrl(trimmed);
+  if (direct) return direct;
+
+  // Reject explicit non-http schemes like javascript:, data:, file:, etc.
+  if (/^[a-zA-Z][a-zA-Z\d+.-]*:/.test(trimmed)) return '';
+
+  // Auto-prepend https:// for bare domains (no spaces, contains a dot).
+  if (!/\s/.test(trimmed) && trimmed.includes('.')) {
+    return toSafeHttpUrl(`https://${trimmed}`);
+  }
+
+  return '';
+};
+
 export const toSafeMediaUrl = (raw?: string | null): string => {
   const trimmed = (raw || '').trim();
   if (!trimmed) return '';

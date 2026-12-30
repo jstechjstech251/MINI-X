@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  CheckCircle2,
+  ClipboardPaste,
   Clock,
   ImagePlus,
+  Link2,
   Mic,
   Plus,
   Square,
@@ -15,7 +18,7 @@ import {
 } from 'lucide-react';
 import { formatCoins } from '../../services/currency';
 import { uploadTaskMedia } from '../../services/firestoreService';
-import { toSafeHttpUrl, toSafeMediaUrl } from '../../services/externalLinks';
+import { normalizeStartUrl, toSafeMediaUrl } from '../../services/externalLinks';
 import { compressImageToDataUrl, encodeAudioBlobToDataUrl } from '../../services/mediaService';
 import type { AppTaskSection, RewardTask } from '../../types/models';
 import { Button } from '../ui/Button';
@@ -45,11 +48,6 @@ const APP_SECTIONS: Array<{
     desc: 'Follow or join channel & submit screenshot / proof',
   },
 ];
-
-function isSafeHttpUrl(url: string): boolean {
-  if (!url.trim()) return true;
-  return Boolean(toSafeHttpUrl(url));
-}
 
 function isSafeMediaInput(url: string): boolean {
   if (!url.trim()) return true;
@@ -461,8 +459,19 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
       onNotify('Enter valid reward coins between 0.01 and 100.00.', 'error');
       return;
     }
-    if (!isSafeHttpUrl(startLink)) {
-      onNotify('Start Link must begin with https:// or http://', 'error');
+    const normalizedStart = normalizeStartUrl(startLink);
+    if (!normalizedStart) {
+      onNotify(
+        startLink.trim()
+          ? 'Start Link valid nahi hai. Sahi link paste karein (e.g. https://play.google.com/...)'
+          : 'Start Link required hai — jis app/website ka task hai uska link daalein.',
+        'error',
+      );
+      return;
+    }
+    const normalizedVideo = videoUrl.trim() ? normalizeStartUrl(videoUrl) : '';
+    if (videoUrl.trim() && !normalizedVideo) {
+      onNotify('Video URL valid https:// ya http:// link honi chahiye.', 'error');
       return;
     }
     if (!isSafeMediaInput(imageUrl)) {
@@ -471,10 +480,6 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
     }
     if (!isSafeMediaInput(demoScreenshotUrl)) {
       onNotify('Demo Screenshot URL valid https:// link ya gallery image honi chahiye.', 'error');
-      return;
-    }
-    if (!isSafeHttpUrl(videoUrl)) {
-      onNotify('Video URL must begin with https:// or http://', 'error');
       return;
     }
     if (!isSafeMediaInput(voiceUrl)) {
@@ -492,6 +497,7 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
       return;
     }
 
+    const cleanRules = rulesText.trim();
     const sectionMeta = APP_SECTIONS.find((s) => s.id === section) ?? APP_SECTIONS[0];
     setSaving(true);
     try {
@@ -499,33 +505,27 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
         ...(editingId ? { id: editingId } : {}),
         title: title.trim(),
         subtitle: sectionMeta.label,
-        description: rulesText.trim() || sectionMeta.desc,
-        instructions: rulesText.trim(),
-        rulesText: rulesText.trim(),
+        description: sectionMeta.desc,
+        instructions: '',
+        rulesText: cleanRules || sectionMeta.desc,
         category: 'app',
         appSection: section,
         appSubType: sectionMeta.subType,
         appName: title.trim(),
         rewardLabel: rewardLabel.trim(),
-        downloadUrl: startLink.trim(),
+        downloadUrl: normalizedStart,
         taskImageUrl: imageUrl.trim(),
         demoScreenshotUrl: demoScreenshotUrl.trim(),
-        taskVideoUrl: videoUrl.trim(),
+        taskVideoUrl: normalizedVideo,
         voiceGuideUrl: voiceUrl.trim(),
-        demoMediaUrl: imageUrl.trim() || videoUrl.trim(),
-        demoMediaType: imageUrl.trim() ? 'image' : videoUrl.trim() ? 'video' : 'none',
+        demoMediaUrl: imageUrl.trim() || normalizedVideo,
+        demoMediaType: imageUrl.trim() ? 'image' : normalizedVideo ? 'video' : 'none',
         requireMobile: false,
         requireProof,
         proofLabel: proofLabel.trim() || 'Username / Screenshot ID',
         rewardCoins: Math.round((reward + Number.EPSILON) * 100) / 100,
         estimatedMinutes: 3,
-        steps: rulesText.trim()
-          ? rulesText
-              .split('\n')
-              .map((l) => l.trim())
-              .filter(Boolean)
-              .slice(0, 6)
-          : ['Click Start Task below', 'Complete the required steps', 'Submit proof for verification'],
+        steps: [],
         dailyCap: 1,
         isTopTask,
         topTaskOrder: Math.max(1, Math.min(99, Math.round(Number.parseInt(topTaskOrder, 10) || 1))),
@@ -697,17 +697,80 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
         </div>
 
         {/* Start Link */}
-        <div>
-          <label className="block text-xs font-semibold text-[#C3B8DE] mb-1.5">
-            Start Link (Target URL)
-          </label>
-          <input
-            type="url"
-            value={startLink}
-            onChange={(e) => setStartLink(e.target.value)}
-            placeholder="https://..."
-            className="w-full min-h-[48px] px-4 rounded-xl bg-[#090514] border border-white/12 text-sm text-white placeholder:text-[#6B6280] focus:border-[#F5B727]"
-          />
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-xs font-semibold text-[#C3B8DE]">
+              Start Link (App Download / Target URL) *
+            </label>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const text = await navigator.clipboard.readText();
+                  const clean = normalizeStartUrl(text);
+                  if (clean) {
+                    setStartLink(clean);
+                    onNotify('Start Link paste ho gaya!', 'success');
+                  } else if (text.trim()) {
+                    setStartLink(text.trim());
+                    onNotify('Text paste ho gaya — check karein sahi URL hai.', 'info');
+                  } else {
+                    onNotify('Clipboard khali hai.', 'info');
+                  }
+                } catch {
+                  onNotify('Box par long-press karke Paste karein.', 'info');
+                }
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#24134A] border border-purple-400/35 text-[11px] font-bold text-[#FFE066] cursor-pointer hover:border-[#F5B727]/65"
+            >
+              <ClipboardPaste className="h-3.5 w-3.5" />
+              <span>Paste</span>
+            </button>
+          </div>
+          <div className="relative">
+            <input
+              type="text"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              value={startLink}
+              onChange={(e) => setStartLink(e.target.value)}
+              onBlur={() => {
+                const cleaned = normalizeStartUrl(startLink);
+                if (cleaned && cleaned !== startLink.trim()) {
+                  setStartLink(cleaned);
+                }
+              }}
+              placeholder="https://play.google.com/store/apps/..."
+              className="w-full min-h-[48px] px-4 pr-10 rounded-xl bg-[#090514] border border-white/12 text-sm text-white placeholder:text-[#6B6280] focus:border-[#F5B727]"
+            />
+            {startLink && (
+              <button
+                type="button"
+                onClick={() => setStartLink('')}
+                aria-label="Clear start link"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 h-7 w-7 rounded-full bg-white/10 text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          {startLink.trim() ? (
+            normalizeStartUrl(startLink) ? (
+              <div className="flex items-center gap-1.5 text-[11px] text-[#34D399] font-medium">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">Link ready: {normalizeStartUrl(startLink)}</span>
+              </div>
+            ) : (
+              <div className="text-[11px] text-[#FCA5A5]">
+                Valid URL paste karein (e.g. https://play.google.com/...)
+              </div>
+            )
+          ) : (
+            <div className="text-[11px] text-[#8E82AA]">
+              Required — user jab &quot;Start Task&quot; dabayega tab yahi link khulega.
+            </div>
+          )}
         </div>
 
         {/* Rules & Full Details */}
@@ -759,7 +822,10 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
             </label>
           )}
           <input
-            type="url"
+            type="text"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             value={imageUrl.startsWith('data:') ? '' : imageUrl}
             onChange={(e) => setImageUrl(e.target.value)}
             placeholder="Or paste direct image URL (https://...)"
@@ -811,7 +877,10 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
             </label>
           )}
           <input
-            type="url"
+            type="text"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             value={demoScreenshotUrl.startsWith('data:') ? '' : demoScreenshotUrl}
             onChange={(e) => setDemoScreenshotUrl(e.target.value)}
             placeholder="Or paste demo screenshot URL (https://...)"
@@ -848,7 +917,10 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
             />
           </label>
           <input
-            type="url"
+            type="text"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             value={videoUrl}
             onChange={(e) => setVideoUrl(e.target.value)}
             placeholder="Or paste external MP4 video URL (optional)"
@@ -926,7 +998,10 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
             </div>
           )}
           <input
-            type="url"
+            type="text"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             value={voiceUrl.startsWith('data:') ? '' : voiceUrl}
             onChange={(e) => setVoiceUrl(e.target.value)}
             placeholder="Or paste direct MP3/M4A audio URL (optional)"
@@ -1094,6 +1169,14 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
                             <Volume2 className="h-3 w-3" /> Voice
                           </span>
                         )}
+                        <span
+                          className={`inline-flex items-center gap-1 ${
+                            normalizeStartUrl(task.downloadUrl) ? 'text-[#34D399]' : 'text-[#FCA5A5]'
+                          }`}
+                        >
+                          <Link2 className="h-3 w-3" />
+                          {normalizeStartUrl(task.downloadUrl) ? 'Link OK' : 'No Link'}
+                        </span>
                         <span className={task.isActive ? 'text-[#34D399]' : 'text-[#8E82AA]'}>
                           · {task.isActive ? 'Active' : 'Paused'}
                         </span>

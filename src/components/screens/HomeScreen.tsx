@@ -50,7 +50,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [dailyLoading, setDailyLoading] = useState(false);
   const [now, setNow] = useState(() => new Date());
 
-  const { user, wallet, config, taskSettings, tasks, notifications } = state;
+  const { user, wallet, config, taskSettings, notifications } = state;
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1000);
@@ -79,8 +79,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       .slice(0, 2)
       .map((part) => part.charAt(0).toUpperCase())
       .join('') || 'MX';
-
-  const otherTasks = tasks.filter((t) => t.isActive && t.category === 'app').slice(0, 3);
 
   const handleCheckIn = async () => {
     if (checkedInToday || !taskSettings.dailyBonus.enabled) return;
@@ -392,34 +390,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
           </button>
 
-          {/* Additional App Tasks */}
-          {otherTasks.map((task) => (
-            <button
-              key={task.id}
-              type="button"
-              onClick={() => onOpenTaskCategory('app')}
-              className="w-full min-h-[62px] px-4 py-3 rounded-2xl bg-[#160D2E]/90 border border-purple-400/20 hover:border-[#F5B727]/40 flex items-center justify-between gap-3 text-left transition-all cursor-pointer"
-            >
-              <div className="min-w-0">
-                <div className="text-sm font-semibold text-[#F8F6FC] truncate">{task.title}</div>
-                <div className="text-xs text-[#8E82AA] uppercase mt-0.5">
-                  {task.appSection === 'review_earn'
-                    ? 'Review & Earn'
-                    : task.appSection === 'follow_join'
-                      ? 'Follow & Join'
-                      : task.appSection === 'app_download'
-                        ? 'App Download'
-                        : `${task.category} task`}
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="font-mono tabular-nums text-sm font-bold text-[#FFE066]">
-                  {task.rewardLabel || `+${formatCoins(task.rewardCoins)}`}
-                </span>
-                <ChevronRight className="h-4 w-4 text-[#8E82AA]" />
-              </div>
-            </button>
-          ))}
         </div>
       </section>
 
