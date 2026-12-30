@@ -215,6 +215,7 @@ export interface RewardTask {
   demoMediaUrl?: string;
   demoMediaType?: 'none' | 'image' | 'video';
   taskImageUrl?: string;
+  demoScreenshotUrl?: string;
   taskVideoUrl?: string;
   voiceGuideUrl?: string;
   copyableText?: string;
@@ -253,6 +254,7 @@ export interface TaskSubmission {
   userEmail: string;
   mobileNumber?: string;
   proofText?: string;
+  proofImageUrl?: string;
   rewardCoins: number;
   status: SubmissionStatus;
   okayClicked: boolean;

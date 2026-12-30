@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Bell,
@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Copy,
   Gift,
   LayoutDashboard,
   ListChecks,
@@ -26,10 +27,13 @@ import {
 import {
   coinsToInr,
   formatCoins,
+  formatDateTimeWithSeconds,
   formatInr,
   formatRelativeDate,
   formatTimeShort,
 } from '../../services/currency';
+import { toSafeMediaUrl } from '../../services/externalLinks';
+import { formatElapsedSince } from '../../services/mediaService';
 import {
   evaluateScheduleWindow,
   type ScheduleWindow,
@@ -239,6 +243,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [optDesc, setOptDesc] = useState('');
   const [optField, setOptField] = useState<RedeemFieldType>('email');
   const [optMinCoins, setOptMinCoins] = useState('20');
+  const [previewProofUrl, setPreviewProofUrl] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [liveNowMs, setLiveNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (section !== 'payouts') return;
+    setLiveNowMs(Date.now());
+    const timer = window.setInterval(() => setLiveNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [section]);
+
+  const handleCopyValue = async (id: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedId(id);
+      onNotify(`Copied: ${value}`, 'success');
+      window.setTimeout(() => setCopiedId(null), 1800);
+    } catch {
+      onNotify('Select & copy manually.', 'error');
+    }
+  };
 
   const pendingSubCount = state.submissions.filter((s) => s.status === 'pending').length;
   const approvedSubCount = state.submissions.filter((s) => s.status === 'approved').length;
@@ -678,7 +703,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   </div>
                 </td>
                 <td className="py-3.5 px-4 font-mono text-xs text-[#B4ABCA]">
-                  {sub.mobileNumber || sub.proofText || '—'}
+                  <div className="space-y-1.5">
+                    <div>{sub.mobileNumber || sub.proofText || '—'}</div>
+                    {toSafeMediaUrl(sub.proofImageUrl) && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewProofUrl(toSafeMediaUrl(sub.proofImageUrl))}
+                        className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#23163A] border border-purple-400/35 text-[11px] font-sans font-semibold text-[#FFE066] cursor-pointer hover:border-[#F5B727]"
+                      >
+                        <img
+                          src={toSafeMediaUrl(sub.proofImageUrl)}
+                          alt="User proof"
+                          className="h-5 w-5 rounded object-cover"
+                        />
+                        <span>View Proof</span>
+                      </button>
+                    )}
+                  </div>
                 </td>
                 <td className="py-3.5 px-3 text-center">
                   <span className={sub.okayClicked ? 'text-[#34D399] font-medium' : 'text-[#867D9B]'}>
@@ -1160,53 +1201,137 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           )}
 
           {section === 'payouts' && (
-            <div className="space-y-4 animate-fade-up">
-              <h1 className="text-2xl font-semibold text-[#F6F4FA]">Payout Requests Queue</h1>
+            <div className="space-y-5 animate-fade-up">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h1 className="text-2xl font-semibold text-[#F6F4FA]">
+                    Live Payout Requests ({state.redemptionRequests.length})
+                  </h1>
+                  <p className="text-xs text-[#B4ABCA] mt-0.5">
+                    Real-time withdrawals with exact time &amp; seconds, amount, redeem option, and UPI ID / Gmail.
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#34D399]">
+                  <span className="h-2 w-2 rounded-full bg-[#34D399]" />
+                  <span>Live Sync · {pendingPayoutCount} Pending</span>
+                </span>
+              </div>
+
               {state.redemptionRequests.length === 0 ? (
-                <EmptyState title="No payout requests yet" description="Requests submitted in the Redeem Center appear here live." />
+                <EmptyState
+                  title="No payout requests yet"
+                  description="Requests submitted in the Redeem Center appear here live with exact seconds."
+                />
               ) : (
-                <div className="rounded-2xl luxury-surface overflow-x-auto">
-                  <table className="w-full text-left min-w-[680px]">
-                    <thead>
-                      <tr className="border-b border-white/[0.08] text-xs text-[#867D9B]">
-                        <th className="py-3 px-4">Member</th>
-                        <th className="py-3 px-4">Channel & Recipient</th>
-                        <th className="py-3 px-4 text-right">Amount</th>
-                        <th className="py-3 px-4 text-right">Status</th>
-                        <th className="py-3 px-4 text-right">Review</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/[0.06] text-sm">
-                      {state.redemptionRequests.map((req) => (
-                        <tr key={req.id}>
-                          <td className="py-3 px-4">{req.userName}</td>
-                          <td className="py-3 px-4 text-xs">{req.optionName} · {req.recipient}</td>
-                          <td className="py-3 px-4 text-right font-mono text-[#F0D27D]">₹{req.amountInr}</td>
-                          <td className="py-3 px-4 text-right capitalize text-xs">{req.status}</td>
-                          <td className="py-3 px-4 text-right">
-                            {req.status === 'pending' && (
-                              <div className="inline-flex gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => onPayoutDecision(req.id, 'approved', 'Approved by admin')}
-                                  className="min-h-[32px] px-2.5 rounded-lg bg-[#133229] text-[#34D399] text-xs cursor-pointer inline-flex items-center gap-1"
-                                >
-                                  <Check className="h-3.5 w-3.5" /> Approve
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => onPayoutDecision(req.id, 'rejected', 'Refunded by admin')}
-                                  className="min-h-[32px] px-2.5 rounded-lg bg-[#3A161F] text-[#FCA5A5] text-xs cursor-pointer"
-                                >
-                                  Reject
-                                </button>
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="space-y-3">
+                  {state.redemptionRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      className={`rounded-2xl p-4 sm:p-5 purple-card-surface space-y-3 border ${
+                        req.status === 'pending'
+                          ? 'border-[#F5B727]/45'
+                          : req.status === 'approved'
+                            ? 'border-[#34D399]/35'
+                            : 'border-[#F87171]/30'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-base font-bold text-white truncate">
+                              {req.userName || 'Member'}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                req.status === 'pending'
+                                  ? 'bg-[#3A280A] text-[#FFE066]'
+                                  : req.status === 'approved'
+                                    ? 'bg-[#133229] text-[#34D399]'
+                                    : 'bg-[#3A161F] text-[#FCA5A5]'
+                              }`}
+                            >
+                              {req.status}
+                            </span>
+                          </div>
+                          {req.userEmail && (
+                            <div className="text-xs text-[#B4ABCA] mt-0.5 truncate">
+                              Account: {req.userEmail}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <div className="font-mono tabular-nums text-xl font-bold text-[#FFE066]">
+                            {formatInr(req.amountInr)}
+                          </div>
+                          <div className="font-mono tabular-nums text-[11px] text-[#C4A8FF]">
+                            {formatCoins(req.coinsDebited)} coins
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                        <div className="rounded-xl bg-[#0D061C] border border-white/10 p-3 space-y-1">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-[#8E82AA]">
+                            Redeem Option &amp; UPI / Gmail
+                          </div>
+                          <div className="font-bold text-[#F8F6FC]">{req.optionName}</div>
+                          <div className="flex items-center justify-between gap-2 pt-0.5">
+                            <span className="font-mono text-[#FFE066] break-all">
+                              {req.recipient}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyValue(req.id, req.recipient)}
+                              className="min-h-[30px] px-2.5 rounded-lg bg-[#23163A] border border-purple-300/30 text-[11px] font-semibold text-white inline-flex items-center gap-1 cursor-pointer shrink-0"
+                            >
+                              {copiedId === req.id ? (
+                                <Check className="h-3 w-3 text-[#34D399]" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                              <span>{copiedId === req.id ? 'Copied' : 'Copy'}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl bg-[#0D061C] border border-white/10 p-3 space-y-1">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-[#8E82AA]">
+                            Requested Time (Exact Seconds)
+                          </div>
+                          <div className="font-mono tabular-nums text-[#F8F6FC] flex items-center gap-1.5">
+                            <Clock className="h-3.5 w-3.5 text-[#34D399] shrink-0" />
+                            <span>{formatDateTimeWithSeconds(req.createdAt) || '—'}</span>
+                          </div>
+                          <div className="font-mono tabular-nums text-[11px] text-[#34D399]">
+                            {formatElapsedSince(req.createdAt, liveNowMs)}
+                            {req.reviewedAt ? ` · Reviewed ${formatTimeShort(req.reviewedAt)}` : ''}
+                          </div>
+                        </div>
+                      </div>
+
+                      {req.status === 'pending' && (
+                        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => onPayoutDecision(req.id, 'rejected', 'Refunded by admin')}
+                            className="min-h-[40px] px-4 rounded-xl bg-[#3A161F] border border-[#F87171]/35 text-[#FCA5A5] text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
+                          >
+                            <XCircle className="h-4 w-4" />
+                            <span>Reject &amp; Refund</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onPayoutDecision(req.id, 'approved', 'Approved by admin')}
+                            className="min-h-[40px] px-4 rounded-xl bg-[#133229] border border-[#34D399]/45 text-[#34D399] text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
+                          >
+                            <Check className="h-4 w-4" />
+                            <span>Approve Paid</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -1603,6 +1728,30 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </Button>
         </form>
       </Dialog>
+
+      {previewProofUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setPreviewProofUrl(null)}
+          className="fixed inset-0 z-50 bg-black/90 p-4 flex items-center justify-center"
+        >
+          <button
+            type="button"
+            onClick={() => setPreviewProofUrl(null)}
+            aria-label="Close proof screenshot"
+            className="fixed top-5 right-5 h-10 w-10 rounded-full bg-white/15 text-white flex items-center justify-center cursor-pointer"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <img
+            src={previewProofUrl}
+            alt="User proof screenshot"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[88vh] object-contain rounded-xl border border-white/15"
+          />
+        </div>
+      )}
     </div>
   );
 };

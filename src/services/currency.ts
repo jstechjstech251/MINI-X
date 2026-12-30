@@ -63,3 +63,20 @@ export function formatTimeShort(isoDate: string): string {
     minute: '2-digit',
   });
 }
+
+export function formatDateTimeWithSeconds(isoDate: string): string {
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return '';
+  const datePart = date.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  const timePart = date.toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  });
+  return `${datePart} · ${timePart}`;
+}

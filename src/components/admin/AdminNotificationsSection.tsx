@@ -17,7 +17,7 @@ import {
 import { APP_ASSETS } from '../../constants/assets';
 import { DEFAULT_AUTO_NOTIFY_CONFIG } from '../../data/seedConfig';
 import { formatRelativeDate, formatTimeShort } from '../../services/currency';
-import { uploadTaskMedia } from '../../services/firestoreService';
+import { compressImageToDataUrl } from '../../services/mediaService';
 import {
   checkNotificationPermissionAsync,
   enableMobileNotifications,
@@ -194,9 +194,13 @@ export const AdminNotificationsSection: React.FC<AdminNotificationsSectionProps>
     setUploadingImg(true);
     setPreviewImgErr(false);
     try {
-      const url = await uploadTaskMedia(file, 'notification_images');
-      setImageUrl(url);
-      onNotify('Notification image uploaded!', 'success');
+      const compressed = await compressImageToDataUrl(file, {
+        maxDim: 720,
+        quality: 0.6,
+        maxChars: 160_000,
+      });
+      setImageUrl(compressed);
+      onNotify('Notification image attached! (Free direct save)', 'success');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Image upload failed.', 'error');
     } finally {
@@ -677,7 +681,7 @@ export const AdminNotificationsSection: React.FC<AdminNotificationsSectionProps>
             <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="url"
-                value={imageUrl}
+                value={imageUrl.startsWith('data:') ? '' : imageUrl}
                 onChange={(e) => {
                   setPreviewImgErr(false);
                   setImageUrl(e.target.value);

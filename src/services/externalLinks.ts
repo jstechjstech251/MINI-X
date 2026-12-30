@@ -1,3 +1,5 @@
+import { isSafeDataMediaUrl } from './mediaService';
+
 export const toSafeHttpUrl = (raw?: string | null): string => {
   const trimmed = (raw || '').trim();
   if (!trimmed) return '';
@@ -7,6 +9,13 @@ export const toSafeHttpUrl = (raw?: string | null): string => {
   } catch {
     return '';
   }
+};
+
+export const toSafeMediaUrl = (raw?: string | null): string => {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (isSafeDataMediaUrl(trimmed)) return trimmed;
+  return toSafeHttpUrl(trimmed);
 };
 
 export const isAndroidDevice = (): boolean => {

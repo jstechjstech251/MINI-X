@@ -8,19 +8,24 @@ import {
   Coins,
   Copy,
   ExternalLink,
+  ImagePlus,
   MessageSquare,
   Phone,
   Play,
   ShieldAlert,
   Volume2,
+  X,
   XCircle,
+  ZoomIn,
 } from 'lucide-react';
 import { formatCoins, formatRelativeDate, formatTimeShort } from '../../services/currency';
 import {
   buildExternalLaunchHref,
   isPlayStoreUrl,
   toSafeHttpUrl,
+  toSafeMediaUrl,
 } from '../../services/externalLinks';
+import { compressImageToDataUrl } from '../../services/mediaService';
 import { evaluateScheduleWindow, type ScheduleWindow } from '../../services/schedule';
 import type { RewardTask, TaskSubmission } from '../../types/models';
 import { Button } from '../ui/Button';
@@ -31,7 +36,11 @@ interface LiveTaskDetailViewProps {
   submission?: TaskSubmission;
   schedule?: ScheduleWindow;
   onBack: () => void;
-  onSubmit: (payload: { mobileNumber?: string; proofText?: string }) => Promise<void>;
+  onSubmit: (payload: {
+    mobileNumber?: string;
+    proofText?: string;
+    proofImageUrl?: string;
+  }) => Promise<void>;
   onClickOkay: (submissionId: string) => Promise<void>;
   onNotify: (message: string, tone?: 'success' | 'error' | 'info') => void;
 }
@@ -48,6 +57,9 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
   const [now, setNow] = useState(() => new Date());
   const [mobileNumber, setMobileNumber] = useState('');
   const [proofText, setProofText] = useState('');
+  const [proofImageUrl, setProofImageUrl] = useState('');
+  const [processingProofImg, setProcessingProofImg] = useState(false);
+  const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [okayLoading, setOkayLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,6 +70,8 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
   useEffect(() => {
     setShowVideo(false);
     setVideoFailed(false);
+    setProofImageUrl('');
+    setZoomImageUrl(null);
   }, [task.id]);
 
   useEffect(() => {
@@ -98,8 +112,8 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
       }
     }
 
-    if (task.requireProof && proofText.trim().length < 2) {
-      setError(`Please provide ${task.proofLabel || 'the required proof'}.`);
+    if (task.requireProof && proofText.trim().length < 2 && !proofImageUrl) {
+      setError(`Please provide ${task.proofLabel || 'the required proof'} or upload a screenshot.`);
       return;
     }
 
@@ -108,11 +122,33 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
       await onSubmit({
         mobileNumber: task.requireMobile ? trimmedMobile : undefined,
         proofText: proofText.trim() || undefined,
+        proofImageUrl: proofImageUrl || undefined,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to submit task.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleSelectProofScreenshot = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    setProcessingProofImg(true);
+    try {
+      const compressed = await compressImageToDataUrl(file, {
+        maxDim: 760,
+        quality: 0.62,
+        maxChars: 160_000,
+      });
+      setProofImageUrl(compressed);
+      onNotify('Proof screenshot attached!', 'success');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Screenshot select failed.', 'error');
+    } finally {
+      setProcessingProofImg(false);
     }
   };
 
@@ -145,13 +181,17 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
   const safeStartUrl = toSafeHttpUrl(task.downloadUrl);
   const externalStartHref = buildExternalLaunchHref(safeStartUrl);
   const isPlayStoreOffer = isPlayStoreUrl(safeStartUrl);
-  const imageSrc = toSafeHttpUrl(
+  const imageSrc = toSafeMediaUrl(
     task.taskImageUrl || (task.demoMediaType === 'image' ? task.demoMediaUrl : ''),
   );
+  const demoScreenshotSrc = toSafeMediaUrl(task.demoScreenshotUrl);
   const videoSrc = toSafeHttpUrl(
     task.taskVideoUrl || (task.demoMediaType === 'video' ? task.demoMediaUrl : ''),
   );
-  const voiceSrc = toSafeHttpUrl(task.voiceGuideUrl);
+  const voiceSrc = toSafeMediaUrl(task.voiceGuideUrl);
+  const submissionProofSrc = toSafeMediaUrl(submission?.proofImageUrl);
+  const showProofScreenshotInput =
+    task.category === 'app' || task.requireProof || Boolean(demoScreenshotSrc);
 
   return (
     <div className="space-y-6 animate-fade-up">
@@ -340,6 +380,20 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
                     {submission.okayClicked ? 'Okay clicked' : 'Awaiting Okay'}
                   </span>
                 </div>
+                {submissionProofSrc && (
+                  <button
+                    type="button"
+                    onClick={() => setZoomImageUrl(submissionProofSrc)}
+                    className="mt-3 inline-flex items-center gap-2 rounded-xl border border-purple-400/30 bg-[#0D061C] p-1.5 pr-3 text-xs text-[#E9D5FF] cursor-pointer hover:border-[#F5B727]/60"
+                  >
+                    <img
+                      src={submissionProofSrc}
+                      alt="Submitted proof screenshot"
+                      className="h-10 w-10 rounded-lg object-cover"
+                    />
+                    <span>View Uploaded Screenshot</span>
+                  </button>
+                )}
               </div>
             </div>
           </Card>
@@ -576,6 +630,78 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
             </div>
           )}
 
+          {/* Demo Screenshot Example (so user knows exact last-page screenshot to upload) */}
+          {demoScreenshotSrc && (
+            <div className="rounded-2xl p-4 bg-[#140B2D] border border-[#F5B727]/40 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-[#FFE066]">
+                    Demo Screenshot (Is tarah ka screenshot upload karein)
+                  </div>
+                  <p className="text-[11px] text-[#C3B8DE] mt-0.5">
+                    Task complete karke last page ka aisa hi screenshot lein. Zoom karne ke liye image par tap karein.
+                  </p>
+                </div>
+                <ZoomIn className="h-4 w-4 text-[#FFE066] shrink-0" />
+              </div>
+              <button
+                type="button"
+                onClick={() => setZoomImageUrl(demoScreenshotSrc)}
+                className="w-full rounded-xl overflow-hidden border border-purple-300/25 bg-[#090514] cursor-pointer"
+              >
+                <img
+                  src={demoScreenshotSrc}
+                  alt="Demo screenshot example"
+                  referrerPolicy="no-referrer"
+                  className="w-full max-h-[260px] object-contain"
+                />
+              </button>
+            </div>
+          )}
+
+          {/* User Proof Screenshot Upload */}
+          {showProofScreenshotInput && (
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-[#E9D5FF]">
+                Upload Proof Screenshot {task.requireProof ? '(Gallery)' : '(Optional)'}
+              </div>
+              {proofImageUrl ? (
+                <div className="relative rounded-2xl overflow-hidden border border-[#34D399]/45 bg-[#090514]">
+                  <img
+                    src={proofImageUrl}
+                    alt="Your proof screenshot"
+                    onClick={() => setZoomImageUrl(proofImageUrl)}
+                    className="w-full max-h-56 object-contain cursor-pointer"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setProofImageUrl('')}
+                    aria-label="Remove proof screenshot"
+                    className="absolute top-2.5 right-2.5 h-8 w-8 rounded-full bg-black/75 border border-white/25 text-white inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              ) : (
+                <label className="w-full min-h-[54px] rounded-2xl bg-[#120A28] border border-dashed border-[#A855F7]/65 flex items-center justify-center gap-2 text-sm font-semibold text-[#E9D5FF] cursor-pointer hover:border-[#F5B727]/75 transition-colors">
+                  <ImagePlus className="h-4 w-4 text-[#FFE066]" />
+                  <span>
+                    {processingProofImg
+                      ? 'Preparing Screenshot…'
+                      : 'Select Screenshot from Gallery'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleSelectProofScreenshot}
+                    className="hidden"
+                    disabled={processingProofImg}
+                  />
+                </label>
+              )}
+            </div>
+          )}
+
           {/* App Task Proof Input */}
           {task.requireProof && (
             <div>
@@ -590,7 +716,7 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
                 type="text"
                 value={proofText}
                 onChange={(e) => setProofText(e.target.value)}
-                placeholder="Enter proof details for verification"
+                placeholder="Enter proof details (ya upar screenshot upload karein)"
                 className="w-full min-h-[48px] px-4 rounded-xl bg-[#110E19] hairline-border text-sm text-[#F6F4FA] placeholder:text-[#6B6280] focus:border-[#D4AF37]"
               />
             </div>
@@ -617,7 +743,7 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
 
           <button
             type="submit"
-            disabled={submitting || windowClosed}
+            disabled={submitting || processingProofImg || windowClosed}
             className="w-full min-h-[54px] rounded-2xl violet-cta-bg text-white font-bold text-base inline-flex items-center justify-center gap-2 hover:brightness-110 transition-all cursor-pointer disabled:opacity-50"
           >
             <span>
@@ -629,6 +755,31 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
             </span>
           </button>
         </form>
+      )}
+
+      {/* Fullscreen Image Zoom Modal */}
+      {zoomImageUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setZoomImageUrl(null)}
+          className="fixed inset-0 z-50 bg-black/90 p-4 flex items-center justify-center"
+        >
+          <button
+            type="button"
+            onClick={() => setZoomImageUrl(null)}
+            aria-label="Close image preview"
+            className="fixed top-5 right-5 h-10 w-10 rounded-full bg-white/15 text-white flex items-center justify-center cursor-pointer"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <img
+            src={zoomImageUrl}
+            alt="Full screenshot preview"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[88vh] object-contain rounded-xl border border-white/15"
+          />
+        </div>
       )}
     </div>
   );

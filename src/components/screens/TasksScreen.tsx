@@ -34,7 +34,7 @@ interface TasksScreenProps {
   onDailyCheckIn: () => Promise<void>;
   onSubmitTask: (
     task: RewardTask,
-    payload: { mobileNumber?: string; proofText?: string },
+    payload: { mobileNumber?: string; proofText?: string; proofImageUrl?: string },
   ) => Promise<void>;
   onClickOkay: (submissionId: string) => Promise<void>;
   onRedeemPromo: (code: string) => Promise<{ rewardCoins: number; code: string }>;

@@ -861,7 +861,7 @@ export default function App() {
 
   const handleSubmitTask = async (
     task: RewardTask,
-    payload: { mobileNumber?: string; proofText?: string },
+    payload: { mobileNumber?: string; proofText?: string; proofImageUrl?: string },
   ) => {
     if (!firebaseUid) return;
     await submitTaskForApproval({
@@ -873,6 +873,7 @@ export default function App() {
       },
       mobileNumber: payload.mobileNumber,
       proofText: payload.proofText,
+      proofImageUrl: payload.proofImageUrl,
     });
     showToast('Submitted! Verification is in progress.', 'success');
   };

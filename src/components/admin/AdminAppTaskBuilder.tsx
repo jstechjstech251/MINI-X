@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { formatCoins } from '../../services/currency';
 import { uploadTaskMedia } from '../../services/firestoreService';
+import { toSafeHttpUrl, toSafeMediaUrl } from '../../services/externalLinks';
+import { compressImageToDataUrl, encodeAudioBlobToDataUrl } from '../../services/mediaService';
 import type { AppTaskSection, RewardTask } from '../../types/models';
 import { Button } from '../ui/Button';
 
@@ -46,12 +48,12 @@ const APP_SECTIONS: Array<{
 
 function isSafeHttpUrl(url: string): boolean {
   if (!url.trim()) return true;
-  try {
-    const parsed = new URL(url.trim());
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-  } catch {
-    return false;
-  }
+  return Boolean(toSafeHttpUrl(url));
+}
+
+function isSafeMediaInput(url: string): boolean {
+  if (!url.trim()) return true;
+  return Boolean(toSafeMediaUrl(url));
 }
 
 interface AdminAppTaskBuilderProps {
@@ -101,22 +103,26 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
 
   // Media URLs
   const [imageUrl, setImageUrl] = useState('');
+  const [demoScreenshotUrl, setDemoScreenshotUrl] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
   const [voiceUrl, setVoiceUrl] = useState('');
 
   // Upload states
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadingDemoImg, setUploadingDemoImg] = useState(false);
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [uploadingVoice, setUploadingVoice] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // In-app Mic Recorder
+  // In-app Mic Recorder (max 90s so low-bitrate speech fits free Firestore doc cleanly)
+  const MAX_RECORD_SECONDS = 90;
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
+  const cancelRecordingRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -151,6 +157,7 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
     setTopTaskOrder('1');
     setDifficulty('Easy');
     setImageUrl('');
+    setDemoScreenshotUrl('');
     setVideoUrl('');
     setVoiceUrl('');
   };
@@ -170,6 +177,7 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
     setTopTaskOrder(String(task.topTaskOrder ?? 1));
     setDifficulty(task.difficulty ?? 'Easy');
     setImageUrl(task.taskImageUrl || (task.demoMediaType === 'image' ? task.demoMediaUrl || '' : ''));
+    setDemoScreenshotUrl(task.demoScreenshotUrl || '');
     setVideoUrl(task.taskVideoUrl || (task.demoMediaType === 'video' ? task.demoMediaUrl || '' : ''));
     setVoiceUrl(task.voiceGuideUrl || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -215,19 +223,39 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (file.size > 15 * 1024 * 1024) {
-      onNotify('Image 15MB se chhoti honi chahiye.', 'error');
-      return;
-    }
     setUploadingImage(true);
     try {
-      const url = await uploadTaskMedia(file, 'task_images');
-      setImageUrl(url);
-      onNotify('Task image uploaded!', 'success');
+      const compressed = await compressImageToDataUrl(file, {
+        maxDim: 760,
+        quality: 0.62,
+        maxChars: 150_000,
+      });
+      setImageUrl(compressed);
+      onNotify('Task image ready! (Free direct save — Blaze required nahi)', 'success');
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Image upload failed.', 'error');
+      onNotify(err instanceof Error ? err.message : 'Image select failed.', 'error');
     } finally {
       setUploadingImage(false);
+    }
+  };
+
+  const handleDemoScreenshotFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingDemoImg(true);
+    try {
+      const compressed = await compressImageToDataUrl(file, {
+        maxDim: 760,
+        quality: 0.62,
+        maxChars: 150_000,
+      });
+      setDemoScreenshotUrl(compressed);
+      onNotify('Demo screenshot example ready! Users ko yahi example dikhega.', 'success');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Demo screenshot failed.', 'error');
+    } finally {
+      setUploadingDemoImg(false);
     }
   };
 
@@ -245,7 +273,12 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
       setVideoUrl(url);
       onNotify('Task video uploaded!', 'success');
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Video upload failed.', 'error');
+      onNotify(
+        err instanceof Error
+          ? `${err.message} (Free plan par video ke liye MP4 / Drive / YouTube link paste karein.)`
+          : 'Free plan par video upload ke liye MP4 URL paste karein.',
+        'error',
+      );
     } finally {
       setUploadingVideo(false);
     }
@@ -255,17 +288,24 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (file.size > 25 * 1024 * 1024) {
-      onNotify('Audio file 25MB se chhoti honi chahiye.', 'error');
-      return;
-    }
     setUploadingVoice(true);
     try {
-      const url = await uploadTaskMedia(file, 'task_audio');
-      setVoiceUrl(url);
-      onNotify('Voice guide uploaded!', 'success');
+      if (file.size <= 315 * 1024) {
+        const dataUrl = await encodeAudioBlobToDataUrl(file);
+        setVoiceUrl(dataUrl);
+        onNotify('Voice guide attached! (Free direct save)', 'success');
+      } else {
+        const url = await uploadTaskMedia(file, 'task_audio');
+        setVoiceUrl(url);
+        onNotify('Voice guide uploaded!', 'success');
+      }
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Audio upload failed.', 'error');
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : 'Audio 300KB se badi hai. Chhoti voice recording karein ya MP3 link paste karein.',
+        'error',
+      );
     } finally {
       setUploadingVoice(false);
     }
@@ -273,19 +313,45 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
 
   const startVoiceRecording = async () => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      onNotify('Mic recording is browser me supported nahi hai. Audio file upload karein.', 'error');
+      onNotify(
+        'Is device par in-app mic supported nahi hai. Audio File upload karein ya Audio URL paste karein.',
+        'error',
+      );
+      return;
+    }
+    if (typeof MediaRecorder === 'undefined') {
+      onNotify(
+        'MediaRecorder available nahi hai. Audio File upload karein ya Audio URL paste karein.',
+        'error',
+      );
       return;
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
       chunksRef.current = [];
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm')
-        ? 'audio/webm'
-        : MediaRecorder.isTypeSupported('audio/mp4')
-          ? 'audio/mp4'
-          : '';
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      cancelRecordingRef.current = false;
+
+      let mimeType = '';
+      if (typeof MediaRecorder.isTypeSupported === 'function') {
+        if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
+          mimeType = 'audio/webm;codecs=opus';
+        } else if (MediaRecorder.isTypeSupported('audio/webm')) {
+          mimeType = 'audio/webm';
+        } else if (MediaRecorder.isTypeSupported('audio/mp4')) {
+          mimeType = 'audio/mp4';
+        }
+      }
+
+      let recorder: MediaRecorder;
+      try {
+        recorder = new MediaRecorder(stream, {
+          ...(mimeType ? { mimeType } : {}),
+          audioBitsPerSecond: 16000,
+        });
+      } catch {
+        recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      }
       recorderRef.current = recorder;
 
       recorder.ondataavailable = (ev) => {
@@ -300,21 +366,31 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
           timerRef.current = null;
         }
         setIsRecording(false);
-        const type = recorder.mimeType || 'audio/webm';
-        const ext = type.includes('mp4') ? 'm4a' : 'webm';
-        const blob = new Blob(chunksRef.current, { type });
+        setRecordSeconds(0);
+
+        if (cancelRecordingRef.current) {
+          cancelRecordingRef.current = false;
+          chunksRef.current = [];
+          onNotify('Voice recording cancelled.', 'info');
+          return;
+        }
+
+        const rawType = recorder.mimeType || mimeType || 'audio/webm';
+        const cleanType = rawType.split(';')[0] || 'audio/webm';
+        const blob = new Blob(chunksRef.current, { type: cleanType });
+        chunksRef.current = [];
+
         if (blob.size < 200) {
           onNotify('Recording bahut chhoti thi. Dobara try karein.', 'error');
           return;
         }
         setUploadingVoice(true);
         try {
-          const file = new File([blob], `voice_guide_${Date.now()}.${ext}`, { type });
-          const url = await uploadTaskMedia(file, 'task_audio');
-          setVoiceUrl(url);
-          onNotify('Voice recording save & upload ho gayi!', 'success');
+          const dataUrl = await encodeAudioBlobToDataUrl(blob, 420_000);
+          setVoiceUrl(dataUrl);
+          onNotify('Voice recording attach ho gayi! Play karke sun sakte hain.', 'success');
         } catch (err) {
-          onNotify(err instanceof Error ? err.message : 'Voice upload failed.', 'error');
+          onNotify(err instanceof Error ? err.message : 'Voice save failed.', 'error');
         } finally {
           setUploadingVoice(false);
         }
@@ -323,15 +399,46 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
       recorder.start();
       setRecordSeconds(0);
       setIsRecording(true);
+      onNotify('Mic recording shuru ho gayi — bolkar Stop dabayein!', 'success');
       timerRef.current = window.setInterval(() => {
-        setRecordSeconds((s) => s + 1);
+        setRecordSeconds((s) => {
+          const next = s + 1;
+          if (next >= MAX_RECORD_SECONDS && recorderRef.current?.state !== 'inactive') {
+            recorderRef.current?.stop();
+          }
+          return next;
+        });
       }, 1000);
-    } catch {
-      onNotify('Mic permission allow karein ya Audio File upload karein.', 'error');
+    } catch (err) {
+      const errName =
+        typeof err === 'object' && err && 'name' in err
+          ? String((err as { name?: unknown }).name || '')
+          : '';
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        onNotify(
+          'Mic permission denied! Phone Settings → Apps → MINI X → Permissions → Microphone Allow karein (ya naya APK install karein).',
+          'error',
+        );
+      } else if (errName === 'NotFoundError') {
+        onNotify('Microphone nahi mila. Audio File upload karein.', 'error');
+      } else {
+        onNotify(
+          'Mic start nahi hua. Naya APK install karein aur Microphone allow karein, ya Audio File upload karein.',
+          'error',
+        );
+      }
     }
   };
 
   const stopVoiceRecording = () => {
+    cancelRecordingRef.current = false;
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.stop();
+    }
+  };
+
+  const cancelVoiceRecording = () => {
+    cancelRecordingRef.current = true;
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
       recorderRef.current.stop();
     }
@@ -358,8 +465,30 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
       onNotify('Start Link must begin with https:// or http://', 'error');
       return;
     }
+    if (!isSafeMediaInput(imageUrl)) {
+      onNotify('Image URL valid https:// link ya gallery image honi chahiye.', 'error');
+      return;
+    }
+    if (!isSafeMediaInput(demoScreenshotUrl)) {
+      onNotify('Demo Screenshot URL valid https:// link ya gallery image honi chahiye.', 'error');
+      return;
+    }
     if (!isSafeHttpUrl(videoUrl)) {
       onNotify('Video URL must begin with https:// or http://', 'error');
+      return;
+    }
+    if (!isSafeMediaInput(voiceUrl)) {
+      onNotify('Voice Guide URL valid https:// link ya recording honi chahiye.', 'error');
+      return;
+    }
+
+    const totalMediaSize =
+      imageUrl.trim().length + demoScreenshotUrl.trim().length + voiceUrl.trim().length;
+    if (totalMediaSize > 780_000) {
+      onNotify(
+        'Total media size limit cross ho gayi (1 task me max ~750KB). Chhoti voice recording ya image link use karein.',
+        'error',
+      );
       return;
     }
 
@@ -380,6 +509,7 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
         rewardLabel: rewardLabel.trim(),
         downloadUrl: startLink.trim(),
         taskImageUrl: imageUrl.trim(),
+        demoScreenshotUrl: demoScreenshotUrl.trim(),
         taskVideoUrl: videoUrl.trim(),
         voiceGuideUrl: voiceUrl.trim(),
         demoMediaUrl: imageUrl.trim() || videoUrl.trim(),
@@ -628,6 +758,65 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
               />
             </label>
           )}
+          <input
+            type="url"
+            value={imageUrl.startsWith('data:') ? '' : imageUrl}
+            onChange={(e) => setImageUrl(e.target.value)}
+            placeholder="Or paste direct image URL (https://...)"
+            className="w-full min-h-[46px] px-4 rounded-xl bg-[#090514] border border-white/12 text-xs sm:text-sm text-white placeholder:text-[#6B6280] focus:border-[#F5B727]"
+          />
+        </div>
+
+        {/* Demo Screenshot Example (shown inside Task Detail so user knows which screenshot to upload) */}
+        <div className="space-y-2 rounded-2xl p-4 bg-[#120A28] border border-[#F5B727]/30">
+          <div>
+            <div className="text-xs font-bold text-[#FFE066]">
+              Demo Screenshot Example (Optional)
+            </div>
+            <p className="text-[11px] text-[#C3B8DE] mt-0.5">
+              Task open karne par user ko ye example image dikhegi — taaki use pata rahe last page ka kaun sa screenshot upload karna hai.
+            </p>
+          </div>
+          {demoScreenshotUrl ? (
+            <div className="relative rounded-2xl overflow-hidden border border-[#F5B727]/40 bg-[#090514]">
+              <img
+                src={demoScreenshotUrl}
+                alt="Demo screenshot example"
+                className="w-full max-h-56 object-contain bg-[#090514]"
+              />
+              <button
+                type="button"
+                onClick={() => setDemoScreenshotUrl('')}
+                className="absolute top-2.5 right-2.5 h-8 w-8 rounded-full bg-black/75 border border-white/20 flex items-center justify-center text-white cursor-pointer"
+                aria-label="Remove demo screenshot"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (
+            <label className="w-full min-h-[50px] rounded-2xl bg-[#1A1307] border border-dashed border-[#F5B727]/65 flex items-center justify-center gap-2 text-sm font-semibold text-[#FFE066] cursor-pointer hover:bg-[#2A1F0A] transition-colors">
+              <ImagePlus className="h-4 w-4" />
+              <span>
+                {uploadingDemoImg
+                  ? 'Processing Screenshot…'
+                  : 'Select Demo Screenshot from Gallery'}
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleDemoScreenshotFile}
+                className="hidden"
+                disabled={uploadingDemoImg}
+              />
+            </label>
+          )}
+          <input
+            type="url"
+            value={demoScreenshotUrl.startsWith('data:') ? '' : demoScreenshotUrl}
+            onChange={(e) => setDemoScreenshotUrl(e.target.value)}
+            placeholder="Or paste demo screenshot URL (https://...)"
+            className="w-full min-h-[44px] px-4 rounded-xl bg-[#090514] border border-white/12 text-xs text-white placeholder:text-[#6B6280] focus:border-[#F5B727]"
+          />
         </div>
 
         {/* Task Video (Gallery, Record Live, or MP4 URL) */}
@@ -685,26 +874,19 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
           <div className="text-xs font-semibold text-[#C3B8DE]">
             Voice Recording Guide (Optional · Users can listen before starting task)
           </div>
-          {isRecording ? (
-            <button
-              type="button"
-              onClick={stopVoiceRecording}
-              className="w-full min-h-[50px] rounded-2xl bg-[#3B101E] border border-[#FB7185] flex items-center justify-center gap-2.5 text-sm font-bold text-[#FFE4E6] cursor-pointer animate-pulse"
-            >
-              <Square className="h-4 w-4 fill-current" />
-              <span>Stop &amp; Save Voice ({formatTimer(recordSeconds)})</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void startVoiceRecording()}
-              disabled={uploadingVoice}
-              className="w-full min-h-[50px] rounded-2xl bg-[#08221E] border border-dashed border-[#34D399]/70 flex items-center justify-center gap-2 text-sm font-bold text-[#6EE7B7] cursor-pointer hover:bg-[#0D322C] transition-colors disabled:opacity-60"
-            >
-              <Mic className="h-4 w-4" />
-              <span>{uploadingVoice ? 'Saving Voice…' : 'Record Voice Now (In-App Mic)'}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => void startVoiceRecording()}
+            disabled={uploadingVoice || isRecording}
+            className="w-full min-h-[50px] rounded-2xl bg-[#08221E] border border-dashed border-[#34D399]/70 flex items-center justify-center gap-2 text-sm font-bold text-[#6EE7B7] cursor-pointer hover:bg-[#0D322C] transition-colors disabled:opacity-55"
+          >
+            <Mic className="h-4 w-4" />
+            <span>
+              {uploadingVoice
+                ? 'Saving Voice…'
+                : 'Record Voice Now (In-App Mic)'}
+            </span>
+          </button>
           <label className="w-full min-h-[50px] rounded-2xl bg-[#081F26] border border-dashed border-[#38BDF8]/65 flex items-center justify-center gap-2 text-sm font-bold text-[#7DD3FC] cursor-pointer hover:bg-[#0D2C36] transition-colors">
             <Upload className="h-4 w-4" />
             <span>Upload Audio File</span>
@@ -713,9 +895,43 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
               accept="audio/*"
               onChange={handleVoiceFile}
               className="hidden"
-              disabled={uploadingVoice}
+              disabled={uploadingVoice || isRecording}
             />
           </label>
+          {isRecording && (
+            <div className="rounded-2xl p-4 bg-[#071D1A] border border-[#34D399]/55 space-y-3 animate-fade-up">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Mic className="h-4 w-4 text-[#FB7185] shrink-0" />
+                  <span className="text-sm font-bold text-[#6EE7B7] leading-snug">
+                    Recording Voice ({recordSeconds}s / {MAX_RECORD_SECONDS}s) — Bolte rahiye...
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={cancelVoiceRecording}
+                  className="min-h-[34px] px-3.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white cursor-pointer shrink-0"
+                >
+                  Cancel
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={stopVoiceRecording}
+                className="w-full min-h-[48px] rounded-2xl bg-[#F43F5E] hover:brightness-110 text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-all"
+              >
+                <Square className="h-4 w-4 fill-current" />
+                <span>Stop &amp; Attach Voice</span>
+              </button>
+            </div>
+          )}
+          <input
+            type="url"
+            value={voiceUrl.startsWith('data:') ? '' : voiceUrl}
+            onChange={(e) => setVoiceUrl(e.target.value)}
+            placeholder="Or paste direct MP3/M4A audio URL (optional)"
+            className="w-full min-h-[46px] px-4 rounded-xl bg-[#090514] border border-white/12 text-xs sm:text-sm text-white placeholder:text-[#6B6280] focus:border-[#F5B727]"
+          />
           {voiceUrl && (
             <div className="rounded-2xl p-3 bg-[#090514] border border-[#34D399]/35 flex items-center gap-3">
               <Volume2 className="h-4 w-4 text-[#34D399] shrink-0" />
@@ -803,7 +1019,14 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
         {/* Publish Button (Purple -> Gold Gradient) */}
         <button
           type="submit"
-          disabled={saving || uploadingImage || uploadingVideo || uploadingVoice || isRecording}
+          disabled={
+            saving ||
+            uploadingImage ||
+            uploadingDemoImg ||
+            uploadingVideo ||
+            uploadingVoice ||
+            isRecording
+          }
           className="w-full min-h-[54px] rounded-2xl bg-gradient-to-r from-[#7C2AE8] via-[#A855F7] to-[#F5B727] text-white font-bold text-base inline-flex items-center justify-center gap-2 shadow-[0_12px_28px_-10px_rgba(168,85,247,0.7)] hover:brightness-110 transition-all cursor-pointer disabled:opacity-55"
         >
           <Plus className="h-5 w-5" />

@@ -160,15 +160,34 @@ jobs:
           text = manifest.read_text(encoding="utf-8")
 
           perms = [
-              'android.permission.INTERNET',
-              'android.permission.POST_NOTIFICATIONS',
-              'android.permission.VIBRATE',
+              ('android.permission.INTERNET', ''),
+              ('android.permission.POST_NOTIFICATIONS', ''),
+              ('android.permission.VIBRATE', ''),
+              ('android.permission.RECORD_AUDIO', ''),
+              ('android.permission.MODIFY_AUDIO_SETTINGS', ''),
+              ('android.permission.CAMERA', ''),
+              ('android.permission.READ_MEDIA_IMAGES', ''),
+              ('android.permission.READ_MEDIA_VIDEO', ''),
+              ('android.permission.READ_MEDIA_AUDIO', ''),
+              ('android.permission.READ_EXTERNAL_STORAGE', ' android:maxSdkVersion="32"'),
           ]
-          for perm in perms:
+          for perm, extra_attr in perms:
               if perm not in text:
                   text = text.replace(
                       "    <application",
-                      f'    <uses-permission android:name="{perm}" />\n    <application',
+                      f'    <uses-permission android:name="{perm}"{extra_attr} />\n    <application',
+                      1,
+                  )
+
+          features = [
+              'android.hardware.camera',
+              'android.hardware.microphone',
+          ]
+          for feat in features:
+              if feat not in text:
+                  text = text.replace(
+                      "    <application",
+                      f'    <uses-feature android:name="{feat}" android:required="false" />\n    <application',
                       1,
                   )
 

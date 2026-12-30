@@ -210,8 +210,15 @@ export async function adminSendNotification(params: {
 }): Promise<number> {
   const cleanTitle = params.title.trim().slice(0, 100);
   const cleanMsg = params.message.trim().slice(0, 500);
-  const rawImg = (params.imageUrl || '').trim().slice(0, 500);
-  const cleanImageUrl = /^https?:\/\//i.test(rawImg) ? rawImg : '';
+  const rawImg = (params.imageUrl || '').trim();
+  const isSafeDataImg =
+    rawImg.length <= 180_000 &&
+    /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(rawImg);
+  const cleanImageUrl = /^https?:\/\//i.test(rawImg)
+    ? rawImg.slice(0, 500)
+    : isSafeDataImg
+      ? rawImg
+      : '';
   if (!cleanTitle || !cleanMsg) {
     throw new Error('Title and message are required.');
   }
@@ -446,10 +453,43 @@ export async function recordAutoAlertSent(alertKey: string): Promise<void> {
 }
 
 export async function uploadTaskMedia(file: File, folder = 'task_media'): Promise<string> {
-  const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const cleanName = (file.name || `media_${Date.now()}`).replace(/[^a-zA-Z0-9._-]/g, '_');
   const storageRef = ref(storage, `${folder}/${Date.now()}_${cleanName}`);
-  await uploadBytes(storageRef, file);
-  return getDownloadURL(storageRef);
+  const metadata = file.type ? { contentType: file.type } : undefined;
+  try {
+    await uploadBytes(storageRef, file, metadata);
+    return await getDownloadURL(storageRef);
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (
+      code === 'storage/unknown' ||
+      code === 'storage/bucket-not-found' ||
+      code === 'storage/project-not-found'
+    ) {
+      throw new Error(
+        'Firebase Storage abhi enable nahi hai. Firebase Console → Storage → Get Started click karke Rules publish karein (ya direct HTTPS URL paste karein).',
+      );
+    }
+    if (code === 'storage/unauthorized' || code === 'storage/unauthenticated') {
+      throw new Error(
+        'Firebase Storage upload permission denied. Console → Storage → Rules me admin email allow karein ya HTTPS URL paste karein.',
+      );
+    }
+    if (code === 'storage/quota-exceeded') {
+      throw new Error('Firebase Storage quota full ho gaya hai. External HTTPS URL paste karein.');
+    }
+    if (code === 'storage/retry-limit-exceeded') {
+      throw new Error('Upload timeout ho gaya. Internet check karke dobara try karein.');
+    }
+    throw new Error(
+      err instanceof Error
+        ? err.message
+        : 'Media upload failed. Firebase Console → Storage check karein ya HTTPS URL paste karein.',
+    );
+  }
 }
 
 /**
@@ -539,8 +579,9 @@ export async function submitTaskForApproval(params: {
   user: { uid: string; displayName: string; email: string };
   mobileNumber?: string;
   proofText?: string;
+  proofImageUrl?: string;
 }): Promise<string> {
-  const { task, user, mobileNumber, proofText } = params;
+  const { task, user, mobileNumber, proofText, proofImageUrl } = params;
   const submissionId = sanitizeId(`${task.id}__${user.uid}`);
   const subRef = doc(db, 'task_submissions', submissionId);
   const now = new Date().toISOString();
@@ -558,6 +599,15 @@ export async function submitTaskForApproval(params: {
       throw new Error('This submission was already reviewed.');
     }
 
+    const rawProofImg = (proofImageUrl || '').trim();
+    const safeProofImg =
+      /^https?:\/\//i.test(rawProofImg)
+        ? rawProofImg.slice(0, 500)
+        : rawProofImg.length <= 180_000 &&
+            /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(rawProofImg)
+          ? rawProofImg
+          : '';
+
     const payload: TaskSubmission = {
       id: submissionId,
       taskId: task.id,
@@ -568,6 +618,7 @@ export async function submitTaskForApproval(params: {
       userEmail: user.email,
       mobileNumber: mobileNumber?.trim() || '',
       proofText: proofText?.trim() || '',
+      ...(safeProofImg ? { proofImageUrl: safeProofImg } : {}),
       rewardCoins: roundCoins(task.rewardCoins),
       status: 'pending',
       okayClicked: false,

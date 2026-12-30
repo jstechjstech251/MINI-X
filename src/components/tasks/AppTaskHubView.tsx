@@ -19,7 +19,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { formatCoins } from '../../services/currency';
-import { toSafeHttpUrl } from '../../services/externalLinks';
+import { toSafeMediaUrl } from '../../services/externalLinks';
 import type { AppTaskSection, RewardTask, TaskSubmission } from '../../types/models';
 
 interface AppTaskHubViewProps {
@@ -47,7 +47,7 @@ function getTaskSubtitle(task: RewardTask): string {
 }
 
 function getTaskThumbnail(task: RewardTask): string {
-  return toSafeHttpUrl(
+  return toSafeMediaUrl(
     task.taskImageUrl || (task.demoMediaType === 'image' ? task.demoMediaUrl : ''),
   );
 }
