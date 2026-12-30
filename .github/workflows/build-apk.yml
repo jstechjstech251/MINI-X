@@ -46,9 +46,9 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Install Capacitor, Firebase Auth, Push, Local Alerts, App & sync Android project
+      - name: Install Capacitor, Firebase Auth, Push, Local Alerts, App, AppLauncher & sync Android project
         run: |
-          npm install --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor-firebase/authentication@7 @capacitor/local-notifications@7 @capacitor/push-notifications@7 @capacitor/app@7
+          npm install --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor-firebase/authentication@7 @capacitor/local-notifications@7 @capacitor/push-notifications@7 @capacitor/app@7 @capacitor/app-launcher@7
           if [ ! -d "android" ]; then
             npx cap add android
           fi
@@ -59,6 +59,7 @@ jobs:
           grep -q "LocalNotifications" android/app/src/main/assets/capacitor.plugins.json || (echo "ERROR: LocalNotifications plugin missing!" && exit 1)
           grep -q "PushNotifications" android/app/src/main/assets/capacitor.plugins.json || (echo "ERROR: PushNotifications plugin missing!" && exit 1)
           grep -q "AppPlugin" android/app/src/main/assets/capacitor.plugins.json || (echo "ERROR: Capacitor App plugin missing!" && exit 1)
+          grep -q "AppLauncher" android/app/src/main/assets/capacitor.plugins.json || (echo "ERROR: Capacitor AppLauncher plugin missing!" && exit 1)
 
       - name: Generate MINI X App Icons & Dark Splash Screen
         run: |

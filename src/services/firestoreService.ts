@@ -741,8 +741,10 @@ export async function adminDecideSubmission(params: {
       }
 
       const userRef = doc(db, 'users', sub.userId);
+      const taskRef = doc(db, 'tasks', sub.taskId);
       const userSnap = await tx.get(userRef);
       if (!userSnap.exists()) throw new Error('User document not found.');
+      const taskSnap = decision === 'approved' ? await tx.get(taskRef) : null;
       const userData = userSnap.data();
 
       const now = new Date().toISOString();
@@ -762,9 +764,7 @@ export async function adminDecideSubmission(params: {
           updatedAt: now,
         });
 
-        const taskRef = doc(db, 'tasks', sub.taskId);
-        const taskSnap = await tx.get(taskRef);
-        if (taskSnap.exists()) {
+        if (taskSnap?.exists()) {
           tx.update(taskRef, { completionsCount: increment(1) });
         }
 
@@ -1009,6 +1009,8 @@ export async function adminDecidePayout(
       if (!reqSnap.exists()) throw new Error('Redemption request not found.');
       const req = reqSnap.data() as RedemptionRequest;
       if (req.status !== 'pending') return;
+      const userRef = doc(db, 'users', req.userId);
+      const userSnap = decision === 'rejected' ? await tx.get(userRef) : null;
       const now = new Date().toISOString();
 
       tx.update(reqRef, {
@@ -1017,31 +1019,27 @@ export async function adminDecidePayout(
         reviewedAt: now,
       });
 
-      if (decision === 'rejected') {
-        const userRef = doc(db, 'users', req.userId);
-        const userSnap = await tx.get(userRef);
-        if (userSnap.exists()) {
-          const ud = userSnap.data();
-          tx.update(userRef, {
-            availableCoins: addCoins(Number(ud.availableCoins || 0), req.coinsDebited),
-            lifetimeRedeemedCoins: subtractCoins(
-              Number(ud.lifetimeRedeemedCoins || 0),
-              req.coinsDebited,
-            ),
-            updatedAt: now,
-          });
-          const ledgerId = makeDocId('rfd');
-          tx.set(doc(db, 'users', req.userId, 'ledger', ledgerId), {
-            id: ledgerId,
-            userId: req.userId,
-            title: `${req.optionName} Refund`,
-            subtitle: adminNote.trim() || 'Refunded after review',
-            type: 'bonus',
-            coins: req.coinsDebited,
-            referenceId: requestId,
-            createdAt: now,
-          });
-        }
+      if (decision === 'rejected' && userSnap?.exists()) {
+        const ud = userSnap.data();
+        tx.update(userRef, {
+          availableCoins: addCoins(Number(ud.availableCoins || 0), req.coinsDebited),
+          lifetimeRedeemedCoins: subtractCoins(
+            Number(ud.lifetimeRedeemedCoins || 0),
+            req.coinsDebited,
+          ),
+          updatedAt: now,
+        });
+        const ledgerId = makeDocId('rfd');
+        tx.set(doc(db, 'users', req.userId, 'ledger', ledgerId), {
+          id: ledgerId,
+          userId: req.userId,
+          title: `${req.optionName} Refund`,
+          subtitle: adminNote.trim() || 'Refunded after review',
+          type: 'bonus',
+          coins: req.coinsDebited,
+          referenceId: requestId,
+          createdAt: now,
+        });
       }
 
       const notifId = makeDocId('ntf');

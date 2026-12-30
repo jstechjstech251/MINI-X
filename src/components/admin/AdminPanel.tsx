@@ -246,13 +246,37 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [previewProofUrl, setPreviewProofUrl] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [liveNowMs, setLiveNowMs] = useState(() => Date.now());
+  const [subTimeFilter, setSubTimeFilter] = useState<'all' | '24h' | '7d'>('all');
+  const [decidingSubId, setDecidingSubId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (section !== 'payouts') return;
+    const needsLiveTicker =
+      section === 'payouts' ||
+      section === 'submissions' ||
+      section === 'pending_approvals' ||
+      section === 'approved_tasks' ||
+      section === 'rejected_tasks' ||
+      section === 'overview';
+    if (!needsLiveTicker) return;
     setLiveNowMs(Date.now());
     const timer = window.setInterval(() => setLiveNowMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [section]);
+
+  const formatAdminError = (err: unknown, fallback: string): string => {
+    if (err instanceof Error && err.message) {
+      if (err.message.trim().startsWith('{')) {
+        try {
+          const parsed = JSON.parse(err.message) as { error?: string };
+          if (parsed?.error) return parsed.error;
+        } catch {
+          // fall through
+        }
+      }
+      return err.message;
+    }
+    return fallback;
+  };
 
   const handleCopyValue = async (id: string, value: string) => {
     try {
@@ -660,90 +684,293 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     );
   };
 
-  const renderSubmissionsTable = (filterStatus: 'all' | 'pending' | 'approved' | 'rejected') => {
-    const list =
+  const renderSubmissionsTable = (
+    filterStatus: 'all' | 'pending' | 'approved' | 'rejected',
+    showSummaryHeader = true,
+  ) => {
+    const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+    const SEVEN_DAYS_MS = 7 * ONE_DAY_MS;
+    const statusList =
       filterStatus === 'all'
         ? state.submissions
         : state.submissions.filter((s) => s.status === filterStatus);
 
-    if (list.length === 0) {
-      return (
-        <EmptyState
-          title={`No ${filterStatus === 'all' ? '' : filterStatus + ' '}submissions yet`}
-          description="Live user submissions appear here in real time with no page refresh required."
-        />
-      );
-    }
+    const pendingTotal = state.submissions.filter((s) => s.status === 'pending').length;
+    const approvedTotal = state.submissions.filter((s) => s.status === 'approved').length;
+    const last24hTotal = state.submissions.filter((s) => {
+      const ts = new Date(s.createdAt).getTime();
+      return !Number.isNaN(ts) && liveNowMs - ts <= ONE_DAY_MS;
+    }).length;
+    const last7dTotal = state.submissions.filter((s) => {
+      const ts = new Date(s.createdAt).getTime();
+      return !Number.isNaN(ts) && liveNowMs - ts <= SEVEN_DAYS_MS;
+    }).length;
+
+    const list = statusList.filter((s) => {
+      if (subTimeFilter === 'all') return true;
+      const ts = new Date(s.createdAt).getTime();
+      if (Number.isNaN(ts)) return false;
+      return liveNowMs - ts <= (subTimeFilter === '24h' ? ONE_DAY_MS : SEVEN_DAYS_MS);
+    });
+
+    const runDecision = async (
+      sub: TaskSubmission,
+      decision: 'approved' | 'rejected',
+      note?: string,
+    ) => {
+      if (decidingSubId) return;
+      setDecidingSubId(sub.id);
+      try {
+        await onDecideSubmission(sub.id, decision, note);
+        if (decision === 'approved') {
+          onNotify(
+            `Approved & credited +${formatCoins(sub.rewardCoins)} coins to ${sub.userName}!`,
+            'success',
+          );
+        } else {
+          onNotify(`Rejected submission from ${sub.userName}.`, 'info');
+        }
+      } catch (err) {
+        onNotify(
+          formatAdminError(err, decision === 'approved' ? 'Approval failed.' : 'Rejection failed.'),
+          'error',
+        );
+      } finally {
+        setDecidingSubId(null);
+      }
+    };
 
     return (
-      <div className="rounded-2xl luxury-surface overflow-x-auto">
-        <table className="w-full text-left border-collapse min-w-[820px]">
-          <thead>
-            <tr className="border-b border-white/[0.08] text-xs text-[#867D9B]">
-              <th className="py-3.5 px-4">User</th>
-              <th className="py-3.5 px-4">Task</th>
-              <th className="py-3.5 px-4">Mobile / Proof</th>
-              <th className="py-3.5 px-3 text-center">Okay</th>
-              <th className="py-3.5 px-3 text-right">Reward</th>
-              <th className="py-3.5 px-3 text-right">Status</th>
-              <th className="py-3.5 px-4 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-white/[0.06] text-xs sm:text-sm">
-            {list.map((sub) => (
-              <tr key={sub.id} className="hover:bg-white/[0.02]">
-                <td className="py-3.5 px-4">
-                  <div className="font-medium text-[#F6F4FA]">{sub.userName}</div>
-                  <div className="text-[11px] font-mono text-[#867D9B]">{sub.userId.slice(0, 10)}…</div>
-                </td>
-                <td className="py-3.5 px-4">
-                  <div className="text-[#F6F4FA]">{sub.taskTitle}</div>
-                  <div className="text-[11px] text-[#867D9B] uppercase">
-                    {sub.category} · {formatRelativeDate(sub.createdAt)} {formatTimeShort(sub.createdAt)}
+      <div className="space-y-4 animate-fade-up">
+        {showSummaryHeader && (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setSubTimeFilter('all');
+                  setSection('pending_approvals');
+                }}
+                className={`rounded-2xl p-3.5 text-left border transition-all cursor-pointer ${
+                  filterStatus === 'pending'
+                    ? 'bg-[#36250B] border-[#FBBF24]/70'
+                    : 'bg-[#171024] border-white/10 hover:border-[#FBBF24]/45'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#FCD34D]">
+                  <Clock className="h-3.5 w-3.5 shrink-0" />
+                  <span>Pending Tasks</span>
+                </div>
+                <div className="mt-1 font-mono tabular-nums text-2xl font-extrabold text-white">
+                  {pendingTotal}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSubTimeFilter('all');
+                  setSection('approved_tasks');
+                }}
+                className={`rounded-2xl p-3.5 text-left border transition-all cursor-pointer ${
+                  filterStatus === 'approved'
+                    ? 'bg-[#0E2B22] border-[#34D399]/70'
+                    : 'bg-[#171024] border-white/10 hover:border-[#34D399]/45'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#6EE7B7]">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>Approved Tasks</span>
+                </div>
+                <div className="mt-1 font-mono tabular-nums text-2xl font-extrabold text-white">
+                  {approvedTotal}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setSubTimeFilter((cur) => (cur === '24h' ? 'all' : '24h'))
+                }
+                className={`rounded-2xl p-3.5 text-left border transition-all cursor-pointer ${
+                  subTimeFilter === '24h'
+                    ? 'bg-[#28164F] border-[#C084FC]/80'
+                    : 'bg-[#171024] border-white/10 hover:border-[#C084FC]/45'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#D8B4FE]">
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  <span>24 Hours</span>
+                </div>
+                <div className="mt-1 font-mono tabular-nums text-2xl font-extrabold text-white">
+                  {last24hTotal}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setSubTimeFilter((cur) => (cur === '7d' ? 'all' : '7d'))
+                }
+                className={`rounded-2xl p-3.5 text-left border transition-all cursor-pointer ${
+                  subTimeFilter === '7d'
+                    ? 'bg-[#33240B] border-[#F5B727]/80'
+                    : 'bg-[#171024] border-white/10 hover:border-[#F5B727]/45'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#FFE066]">
+                  <CalendarCheck className="h-3.5 w-3.5 shrink-0" />
+                  <span>Last 7 Days</span>
+                </div>
+                <div className="mt-1 font-mono tabular-nums text-2xl font-extrabold text-white">
+                  {last7dTotal}
+                </div>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  { id: 'pending_approvals', label: 'Pending', active: filterStatus === 'pending' },
+                  { id: 'approved_tasks', label: 'Approved', active: filterStatus === 'approved' },
+                  { id: 'rejected_tasks', label: 'Rejected', active: filterStatus === 'rejected' },
+                  { id: 'submissions', label: 'All Tasks', active: filterStatus === 'all' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSection(tab.id)}
+                  className={`min-h-[34px] px-3.5 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
+                    tab.active
+                      ? 'bg-[#F5B727] border-[#F5B727] text-[#1A0D02]'
+                      : 'bg-[#140B29] border-purple-400/25 text-[#E9D5FF] hover:border-[#F5B727]/60'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+              {subTimeFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setSubTimeFilter('all')}
+                  className="min-h-[34px] px-3 rounded-full bg-[#2B145B] border border-purple-300/40 text-xs font-semibold text-[#FFE066] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>{subTimeFilter === '24h' ? 'Filter: 24h' : 'Filter: 7 Days'}</span>
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </>
+        )}
+
+        {list.length === 0 ? (
+          <EmptyState
+            title={`No ${filterStatus === 'all' ? '' : filterStatus + ' '}submissions yet`}
+            description="Live user submissions yahan real-time me bina refresh ke dikhengi."
+          />
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {list.map((sub) => {
+              const proofImg = toSafeMediaUrl(sub.proofImageUrl);
+              const isBusy = decidingSubId === sub.id;
+              return (
+                <div
+                  key={sub.id}
+                  className={`rounded-2xl p-4 bg-gradient-to-b from-[#1A0F35] to-[#110924] border space-y-3 ${
+                    sub.status === 'approved'
+                      ? 'border-[#34D399]/35'
+                      : sub.status === 'rejected'
+                        ? 'border-[#F87171]/35'
+                        : 'border-purple-400/30'
+                  }`}
+                >
+                  {/* Top Row: User + Status */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-white truncate">{sub.userName}</div>
+                      <div className="text-[11px] text-[#9E92B8] font-mono truncate">
+                        {formatDateTimeWithSeconds(sub.createdAt)} ·{' '}
+                        <span className="text-[#FFE066]">
+                          {formatElapsedSince(sub.createdAt, liveNowMs)}
+                        </span>
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold capitalize shrink-0 ${
+                        sub.status === 'approved'
+                          ? 'bg-[#102E24] border border-[#34D399]/40 text-[#6EE7B7]'
+                          : sub.status === 'rejected'
+                            ? 'bg-[#38141E] border border-[#F87171]/40 text-[#FCA5A5]'
+                            : 'bg-[#36260B] border border-[#FBBF24]/45 text-[#FCD34D]'
+                      }`}
+                    >
+                      {sub.status}
+                    </span>
                   </div>
-                </td>
-                <td className="py-3.5 px-4 font-mono text-xs text-[#B4ABCA]">
-                  <div className="space-y-1.5">
-                    <div>{sub.mobileNumber || sub.proofText || '—'}</div>
-                    {toSafeMediaUrl(sub.proofImageUrl) && (
-                      <button
-                        type="button"
-                        onClick={() => setPreviewProofUrl(toSafeMediaUrl(sub.proofImageUrl))}
-                        className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#23163A] border border-purple-400/35 text-[11px] font-sans font-semibold text-[#FFE066] cursor-pointer hover:border-[#F5B727]"
-                      >
-                        <img
-                          src={toSafeMediaUrl(sub.proofImageUrl)}
-                          alt="User proof"
-                          className="h-5 w-5 rounded object-cover"
-                        />
-                        <span>View Proof</span>
-                      </button>
-                    )}
+
+                  {/* Task & Reward */}
+                  <div className="rounded-xl p-3 bg-[#0C061C] border border-white/[0.07] flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-[#F6F4FA] truncate">
+                        {sub.taskTitle}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[#9E92B8]">
+                        <span className="uppercase font-semibold text-[#C4A8FF]">
+                          {sub.category}
+                        </span>
+                        <span>·</span>
+                        <span className={sub.okayClicked ? 'text-[#34D399]' : 'text-[#8E82AA]'}>
+                          {sub.okayClicked ? 'Okay Clicked' : 'Waiting Okay'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="px-2.5 py-1 rounded-lg bg-[#3A280A] border border-[#F5B727]/50 font-mono tabular-nums text-xs sm:text-sm font-extrabold text-[#FFE066] shrink-0">
+                      +{formatCoins(sub.rewardCoins)}
+                    </div>
                   </div>
-                </td>
-                <td className="py-3.5 px-3 text-center">
-                  <span className={sub.okayClicked ? 'text-[#34D399] font-medium' : 'text-[#867D9B]'}>
-                    {sub.okayClicked ? 'Clicked' : 'Waiting'}
-                  </span>
-                </td>
-                <td className="py-3.5 px-3 text-right font-mono tabular-nums text-[#F0D27D]">
-                  {formatCoins(sub.rewardCoins)}
-                </td>
-                <td className="py-3.5 px-3 text-right capitalize font-medium">
-                  <span
-                    className={
-                      sub.status === 'approved'
-                        ? 'text-[#34D399]'
-                        : sub.status === 'rejected'
-                          ? 'text-[#FCA5A5]'
-                          : 'text-[#FBBF24]'
-                    }
-                  >
-                    {sub.status}
-                  </span>
-                </td>
-                <td className="py-3.5 px-4 text-right">
-                  <div className="inline-flex items-center gap-1.5">
+
+                  {/* Proof Details & Screenshot */}
+                  {(sub.mobileNumber || sub.proofText || proofImg) && (
+                    <div className="space-y-2">
+                      {(sub.mobileNumber || sub.proofText) && (
+                        <div className="text-xs text-[#D6CBEF] bg-[#140B29] rounded-xl px-3 py-2 border border-white/[0.06] break-all font-mono">
+                          {sub.mobileNumber || sub.proofText}
+                        </div>
+                      )}
+                      {proofImg && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewProofUrl(proofImg)}
+                          className="w-full rounded-xl overflow-hidden border border-[#F5B727]/40 bg-[#090514] flex items-center gap-3 p-2 hover:border-[#F5B727] transition-colors cursor-pointer text-left"
+                        >
+                          <img
+                            src={proofImg}
+                            alt="User submitted proof"
+                            className="h-14 w-14 rounded-lg object-cover shrink-0 border border-white/15"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-[#FFE066]">
+                              View Proof Screenshot
+                            </div>
+                            <div className="text-[11px] text-[#C3B8DE]">
+                              Tap karke fullscreen me check karein
+                            </div>
+                          </div>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Admin Note if already rejected/reviewed */}
+                  {sub.adminNote && sub.status !== 'pending' && (
+                    <div className="text-[11px] text-[#C3B8DE] italic px-1">
+                      Note: {sub.adminNote}
+                    </div>
+                  )}
+
+                  {/* Action Buttons (Full width, zero swipe needed) */}
+                  <div className="flex items-center gap-2 pt-1">
                     <button
                       type="button"
                       onClick={() => {
@@ -752,48 +979,42 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         setMsgRules(sub.adminRules || '');
                         setMsgCopy(sub.copyableText || '');
                       }}
-                      className="min-h-[32px] px-2.5 rounded-lg bg-[#23163A] text-[#B79CED] text-xs font-medium cursor-pointer"
+                      className="flex-1 min-h-[42px] px-3 rounded-xl bg-[#27164A] border border-purple-400/35 text-xs font-bold text-[#E9D5FF] hover:bg-[#351E66] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
-                      Message
+                      <MessageSquare className="h-3.5 w-3.5" />
+                      <span>Message</span>
                     </button>
+
                     {sub.status === 'pending' && (
                       <>
                         <button
                           type="button"
-                          onClick={async () => {
-                            try {
-                              await onDecideSubmission(sub.id, 'approved');
-                              onNotify(`Approved & credited +${formatCoins(sub.rewardCoins)} coins.`, 'success');
-                            } catch (err) {
-                              onNotify(err instanceof Error ? err.message : 'Approval failed.', 'error');
-                            }
-                          }}
-                          className="min-h-[32px] px-2.5 rounded-lg bg-[#133229] text-[#34D399] text-xs font-medium cursor-pointer"
+                          disabled={isBusy}
+                          onClick={() => void runDecision(sub, 'approved')}
+                          className="flex-1 min-h-[42px] px-3 rounded-xl bg-[#0F3B2D] border border-[#34D399]/50 text-xs font-bold text-[#6EE7B7] hover:bg-[#14523E] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-55"
                         >
-                          Approve
+                          <Check className="h-3.5 w-3.5" />
+                          <span>{isBusy ? 'Wait…' : 'Approve'}</span>
                         </button>
                         <button
                           type="button"
-                          onClick={async () => {
-                            try {
-                              await onDecideSubmission(sub.id, 'rejected', 'Rejected by admin review.');
-                              onNotify('Submission rejected.', 'info');
-                            } catch (err) {
-                              onNotify(err instanceof Error ? err.message : 'Rejection failed.', 'error');
-                            }
-                          }}
-                          className="min-h-[32px] px-2.5 rounded-lg bg-[#3A161F] text-[#FCA5A5] text-xs font-medium cursor-pointer"
+                          disabled={isBusy}
+                          onClick={() =>
+                            void runDecision(sub, 'rejected', 'Rejected by admin review.')
+                          }
+                          className="flex-1 min-h-[42px] px-3 rounded-xl bg-[#421521] border border-[#F87171]/50 text-xs font-bold text-[#FCA5A5] hover:bg-[#5B1C2D] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-55"
                         >
-                          Reject
+                          <X className="h-3.5 w-3.5" />
+                          <span>Reject</span>
                         </button>
                       </>
                     )}
                   </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     );
   };
@@ -926,7 +1147,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
               <div className="space-y-3">
                 <h2 className="text-base font-semibold text-[#F8F6FC]">Latest Pending Submissions</h2>
-                {renderSubmissionsTable('pending')}
+                {renderSubmissionsTable('pending', false)}
               </div>
             </div>
           )}

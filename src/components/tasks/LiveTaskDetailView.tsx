@@ -27,6 +27,7 @@ import {
   toSafeHttpUrl,
   toSafeMediaUrl,
 } from '../../services/externalLinks';
+import { isNativeCapacitorApp, openExternalUrlNative } from '../../services/nativeAppService';
 import { compressImageToDataUrl } from '../../services/mediaService';
 import { evaluateScheduleWindow, type ScheduleWindow } from '../../services/schedule';
 import type { RewardTask, TaskSubmission } from '../../types/models';
@@ -199,7 +200,6 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
               : 'App Download';
 
   const safeStartUrl = normalizeStartUrl(task.downloadUrl);
-  const externalStartHref = buildExternalLaunchHref(safeStartUrl);
   const isPlayStoreOffer = isPlayStoreUrl(safeStartUrl);
   const imageSrc = toSafeMediaUrl(
     task.taskImageUrl || (task.demoMediaType === 'image' ? task.demoMediaUrl : ''),
@@ -229,6 +229,26 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
       // ignore storage quota errors
     }
     onNotify('Task start ho gaya! App complete karke screenshot upload karein.', 'success');
+  };
+
+  const handleStartTaskClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    markTaskStarted();
+    if (!safeStartUrl) {
+      e.preventDefault();
+      return;
+    }
+    if (isNativeCapacitorApp()) {
+      // Prevent WebView from silently ignoring target="_blank" or intent:// links.
+      e.preventDefault();
+      void openExternalUrlNative(safeStartUrl).then((openedNatively) => {
+        if (!openedNatively) {
+          const w = window.open(safeStartUrl, '_blank', 'noopener,noreferrer');
+          if (!w) {
+            window.open(safeStartUrl, '_system');
+          }
+        }
+      });
+    }
   };
 
   return (
@@ -566,10 +586,10 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
                 {safeStartUrl ? (
                   <>
                     <a
-                      href={externalStartHref}
+                      href={safeStartUrl}
                       target="_blank"
                       rel="noopener noreferrer external"
-                      onClick={markTaskStarted}
+                      onClick={handleStartTaskClick}
                       className={`w-full min-h-[52px] px-5 rounded-xl text-sm font-extrabold flex items-center justify-center gap-2 transition-all ${
                         hasStartedTask
                           ? 'bg-[#102A22] border border-[#34D399]/55 text-[#6EE7B7] hover:brightness-110'

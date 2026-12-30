@@ -681,9 +681,6 @@ export const AdminNotificationsSection: React.FC<AdminNotificationsSectionProps>
             <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
                 value={imageUrl.startsWith('data:') ? '' : imageUrl}
                 onChange={(e) => {
                   setPreviewImgErr(false);

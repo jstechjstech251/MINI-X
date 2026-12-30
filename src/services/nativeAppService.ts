@@ -143,6 +143,61 @@ export async function exitNativeApp(): Promise<void> {
 }
 
 /**
+ * Opens Google Play Store or external HTTPS links outside the Android APK WebView
+ * via Capacitor AppLauncher or Browser plugin when running natively.
+ * Returns true if the native bridge handled launching the URL.
+ */
+export async function openExternalUrlNative(url: string): Promise<boolean> {
+  const safe = (url || '').trim();
+  if (!safe || (!safe.startsWith('https://') && !safe.startsWith('http://'))) {
+    return false;
+  }
+  try {
+    const cap = getCapBridge();
+    if (!isNativeBridge(cap)) return false;
+
+    const plugins = cap?.Plugins as
+      | {
+          AppLauncher?: { openUrl?: (opts: { url: string }) => Promise<{ completed?: boolean }> };
+          Browser?: { open?: (opts: { url: string }) => Promise<void> };
+        }
+      | undefined;
+
+    if (plugins?.AppLauncher && typeof plugins.AppLauncher.openUrl === 'function') {
+      const res = await plugins.AppLauncher.openUrl({ url: safe });
+      if (res?.completed !== false) return true;
+    }
+
+    if (typeof cap?.registerPlugin === 'function') {
+      const launcher = cap.registerPlugin<{
+        openUrl?: (opts: { url: string }) => Promise<{ completed?: boolean }>;
+      }>('AppLauncher');
+      if (launcher && typeof launcher.openUrl === 'function') {
+        const res = await launcher.openUrl({ url: safe });
+        if (res?.completed !== false) return true;
+      }
+    }
+
+    if (typeof cap?.nativePromise === 'function') {
+      try {
+        await cap.nativePromise('AppLauncher', 'openUrl', { url: safe });
+        return true;
+      } catch {
+        // Fallback to Browser plugin below
+      }
+    }
+
+    if (plugins?.Browser && typeof plugins.Browser.open === 'function') {
+      await plugins.Browser.open({ url: safe });
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+/**
  * Intercepts Android hardware/gesture Back button so the app never closes abruptly.
  * Fully guarded against synchronous throws or non-Promise return values in WebView.
  */

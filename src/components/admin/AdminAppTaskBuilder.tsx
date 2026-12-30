@@ -730,9 +730,6 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
           <div className="relative">
             <input
               type="text"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
               value={startLink}
               onChange={(e) => setStartLink(e.target.value)}
               onBlur={() => {
@@ -823,9 +820,6 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
           )}
           <input
             type="text"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
             value={imageUrl.startsWith('data:') ? '' : imageUrl}
             onChange={(e) => setImageUrl(e.target.value)}
             placeholder="Or paste direct image URL (https://...)"
@@ -878,9 +872,6 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
           )}
           <input
             type="text"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
             value={demoScreenshotUrl.startsWith('data:') ? '' : demoScreenshotUrl}
             onChange={(e) => setDemoScreenshotUrl(e.target.value)}
             placeholder="Or paste demo screenshot URL (https://...)"
@@ -918,9 +909,6 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
           </label>
           <input
             type="text"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
             value={videoUrl}
             onChange={(e) => setVideoUrl(e.target.value)}
             placeholder="Or paste external MP4 video URL (optional)"
@@ -999,9 +987,6 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
           )}
           <input
             type="text"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
             value={voiceUrl.startsWith('data:') ? '' : voiceUrl}
             onChange={(e) => setVoiceUrl(e.target.value)}
             placeholder="Or paste direct MP3/M4A audio URL (optional)"
