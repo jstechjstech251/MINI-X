@@ -8,10 +8,13 @@ import {
   CreditCard,
   Gift,
   Headphones,
+  Mail,
+  Pencil,
   Play,
   ShoppingBag,
   Smartphone,
   Ticket,
+  User,
 } from 'lucide-react';
 import {
   coinsToInr,
@@ -30,10 +33,12 @@ import { EmptyState, SuccessNotice } from '../ui/StateViews';
 interface RedeemScreenProps {
   state: MiniXState;
   onBack?: () => void;
+  onSavePayoutDetails: (details: { name: string; email: string; upi: string }) => Promise<void>;
   onSubmitRedemption: (
     option: RedeemOption,
     amountInr: number,
     recipient: string,
+    payoutMeta?: { name?: string; email?: string; upi?: string; saveForFuture?: boolean },
   ) => Promise<{ ok: boolean; error?: string }>;
 }
 
@@ -55,9 +60,14 @@ function getProviderIcon(providerType: RedeemOption['providerType']) {
 export const RedeemScreen: React.FC<RedeemScreenProps> = ({
   state,
   onBack,
+  onSavePayoutDetails,
   onSubmitRedemption,
 }) => {
-  const { wallet, config, redeemOptions, redemptionRequests, taskSettings } = state;
+  const { user, wallet, config, redeemOptions, redemptionRequests, taskSettings } = state;
+
+  const savedName = user.savedPayoutName || user.displayName || '';
+  const savedEmail = user.savedPayoutEmail || user.email || '';
+  const savedUpi = user.savedPayoutUpi || '';
 
   const enabledOptions = useMemo(
     () =>
@@ -71,8 +81,17 @@ export const RedeemScreen: React.FC<RedeemScreenProps> = ({
   const [upiCustomAmount, setUpiCustomAmount] = useState<string>('10');
   const [selectedDenom, setSelectedDenom] = useState<number>(10);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editDetailsOpen, setEditDetailsOpen] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editUpi, setEditUpi] = useState('');
+  const [savingDetails, setSavingDetails] = useState(false);
+  const [detailsError, setDetailsError] = useState<string | null>(null);
   const [supportOpen, setSupportOpen] = useState(false);
   const [recipient, setRecipient] = useState('');
+  const [confirmName, setConfirmName] = useState('');
+  const [confirmEmail, setConfirmEmail] = useState('');
+  const [saveChangesOnRedeem, setSaveChangesOnRedeem] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [submittedSuccess, setSubmittedSuccess] = useState(false);
@@ -119,13 +138,61 @@ export const RedeemScreen: React.FC<RedeemScreenProps> = ({
     setFormError(null);
   };
 
+  const openEditDetailsModal = () => {
+    setEditName(savedName);
+    setEditEmail(savedEmail);
+    setEditUpi(savedUpi);
+    setDetailsError(null);
+    setEditDetailsOpen(true);
+  };
+
+  const handleSaveDetails = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setDetailsError(null);
+    const cleanName = editName.trim();
+    const cleanEmail = editEmail.trim();
+    const cleanUpi = editUpi.trim();
+
+    if (cleanName.length < 2) {
+      setDetailsError('Please enter your full name.');
+      return;
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setDetailsError('Enter a valid Gmail / email address.');
+      return;
+    }
+    if (cleanUpi && !/^[a-zA-Z0-9._-]+@[a-zA-Z]{2,}$/.test(cleanUpi)) {
+      setDetailsError('Enter a valid UPI ID (for example: name@okaxis).');
+      return;
+    }
+
+    setSavingDetails(true);
+    try {
+      await onSavePayoutDetails({
+        name: cleanName,
+        email: cleanEmail,
+        upi: cleanUpi,
+      });
+      setEditDetailsOpen(false);
+    } catch (err) {
+      setDetailsError(err instanceof Error ? err.message : 'Could not save details.');
+    } finally {
+      setSavingDetails(false);
+    }
+  };
+
   const openRedeemDialog = () => {
     if (!selectedOption) return;
+    setConfirmName(savedName);
+    setConfirmEmail(savedEmail);
     setRecipient(
-      selectedOption.fieldType === 'email' || selectedOption.fieldType === 'code_delivery'
-        ? state.user.email
-        : '',
+      selectedOption.fieldType === 'upi'
+        ? savedUpi
+        : selectedOption.fieldType === 'email' || selectedOption.fieldType === 'code_delivery'
+          ? savedEmail
+          : '',
     );
+    setSaveChangesOnRedeem(true);
     setFormError(null);
     setSubmittedSuccess(false);
     setDialogOpen(true);
@@ -150,7 +217,18 @@ export const RedeemScreen: React.FC<RedeemScreenProps> = ({
       return;
     }
 
+    const trimmedName = confirmName.trim();
+    const trimmedEmail = confirmEmail.trim();
     const trimmed = recipient.trim();
+
+    if (trimmedName.length < 2) {
+      setFormError('Enter your name for payout confirmation.');
+      return;
+    }
+    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setFormError('Enter a valid Gmail / email address.');
+      return;
+    }
     if (selectedOption.fieldType === 'upi' && !/^[a-zA-Z0-9._-]+@[a-zA-Z]{2,}$/.test(trimmed)) {
       setFormError('Enter a valid UPI ID (for example: name@okaxis).');
       return;
@@ -167,9 +245,20 @@ export const RedeemScreen: React.FC<RedeemScreenProps> = ({
       return;
     }
 
+    const nextUpi = selectedOption.fieldType === 'upi' ? trimmed : savedUpi;
+    const nextEmail =
+      selectedOption.fieldType === 'email' || selectedOption.fieldType === 'code_delivery'
+        ? trimmed
+        : trimmedEmail;
+
     setSubmitting(true);
     try {
-      const result = await onSubmitRedemption(selectedOption, effectiveAmountInr, trimmed);
+      const result = await onSubmitRedemption(selectedOption, effectiveAmountInr, trimmed, {
+        name: trimmedName,
+        email: nextEmail,
+        upi: nextUpi,
+        saveForFuture: saveChangesOnRedeem,
+      });
       if (!result.ok) {
         setFormError(result.error ?? 'Unable to submit redemption.');
         return;
@@ -409,6 +498,61 @@ export const RedeemScreen: React.FC<RedeemScreenProps> = ({
         </div>
       )}
 
+      {/* Saved Payout Details Card with Pencil Edit Icon */}
+      <div className="rounded-2xl p-4 purple-card-surface space-y-3 border border-[#F5B727]/30">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div className="text-sm font-bold text-[#FFE066]">Saved Payout Details</div>
+            <p className="text-[11px] text-[#C3B8DE]">
+              Ek baar save karein — redeem time par auto-fill ho jayega.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={openEditDetailsModal}
+            aria-label="Edit saved payout details"
+            className="h-9 px-3 rounded-xl bg-[#3B1980] border border-[#F5B727]/55 text-xs font-bold text-[#FFE066] inline-flex items-center gap-1.5 hover:brightness-110 cursor-pointer shrink-0"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+            <span>Edit</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+          <div className="rounded-xl bg-[#0D061C] border border-white/10 px-3 py-2.5">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#8E82AA] flex items-center gap-1">
+              <User className="h-3 w-3" />
+              <span>Name</span>
+            </div>
+            <div className="mt-0.5 font-semibold text-white truncate">
+              {savedName || 'Not set'}
+            </div>
+          </div>
+          <div className="rounded-xl bg-[#0D061C] border border-white/10 px-3 py-2.5">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#8E82AA] flex items-center gap-1">
+              <Mail className="h-3 w-3" />
+              <span>Gmail</span>
+            </div>
+            <div className="mt-0.5 font-semibold text-white truncate">
+              {savedEmail || 'Not set'}
+            </div>
+          </div>
+          <div className="rounded-xl bg-[#0D061C] border border-white/10 px-3 py-2.5">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#8E82AA] flex items-center gap-1">
+              <Smartphone className="h-3 w-3" />
+              <span>UPI ID</span>
+            </div>
+            <div
+              className={`mt-0.5 font-mono truncate ${
+                savedUpi ? 'font-bold text-[#FFE066]' : 'text-[#8E82AA]'
+              }`}
+            >
+              {savedUpi || 'Tap Edit to add'}
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* Primary Redeem Now CTA */}
       <button
         type="button"
@@ -515,22 +659,128 @@ export const RedeemScreen: React.FC<RedeemScreenProps> = ({
                 </div>
               )}
 
+              {/* Full Payout Summary Strip */}
+              <div className="rounded-xl bg-[#160B30] border border-[#F5B727]/35 p-3.5 text-xs space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#C3B8DE]">Payment Method</span>
+                  <span className="font-bold text-[#FFE066]">{selectedOption.name}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#C3B8DE]">Name</span>
+                  <span className="font-semibold text-white truncate max-w-[60%]">
+                    {confirmName || '—'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#C3B8DE]">Gmail</span>
+                  <span className="font-semibold text-white truncate max-w-[60%]">
+                    {selectedOption.fieldType === 'email' || selectedOption.fieldType === 'code_delivery'
+                      ? recipient || '—'
+                      : confirmEmail || '—'}
+                  </span>
+                </div>
+                {selectedOption.fieldType === 'upi' && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#C3B8DE]">UPI ID</span>
+                    <span className="font-mono font-bold text-[#34D399] truncate max-w-[60%]">
+                      {recipient || '—'}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="redeem-confirm-name"
+                  className="block text-xs font-medium text-[#C3B8DE] mb-1.5"
+                >
+                  Full Name (Editable)
+                </label>
+                <textarea
+                  id="redeem-confirm-name"
+                  rows={1}
+                  value={confirmName}
+                  onChange={(e) => setConfirmName(e.target.value.replace(/[\r\n]+/g, ' '))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  autoComplete="on"
+                  autoCorrect="on"
+                  spellCheck={true}
+                  enterKeyHint="next"
+                  placeholder="Enter your name"
+                  className="w-full min-h-[46px] px-4 py-3 rounded-xl bg-[#0D061C] hairline-border text-sm leading-[20px] text-white placeholder:text-[#7E739B] focus:border-[#F5B727] resize-none overflow-hidden whitespace-nowrap"
+                />
+              </div>
+
+              {selectedOption.fieldType !== 'email' && selectedOption.fieldType !== 'code_delivery' && (
+                <div>
+                  <label
+                    htmlFor="redeem-confirm-email"
+                    className="block text-xs font-medium text-[#C3B8DE] mb-1.5"
+                  >
+                    Gmail / Email (Optional · Editable)
+                  </label>
+                  <textarea
+                    id="redeem-confirm-email"
+                    rows={1}
+                    value={confirmEmail}
+                    onChange={(e) => setConfirmEmail(e.target.value.replace(/[\r\n]+/g, ''))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    autoComplete="on"
+                    autoCorrect="on"
+                    spellCheck={true}
+                    enterKeyHint="next"
+                    placeholder="you@gmail.com"
+                    className="w-full min-h-[46px] px-4 py-3 rounded-xl bg-[#0D061C] hairline-border text-sm leading-[20px] text-white placeholder:text-[#7E739B] focus:border-[#F5B727] resize-none overflow-x-auto whitespace-nowrap"
+                  />
+                </div>
+              )}
+
               <div>
                 <label
                   htmlFor="redeem-recipient"
                   className="block text-xs font-medium text-[#C3B8DE] mb-1.5"
                 >
-                  {selectedOption.inputLabel}
+                  {selectedOption.inputLabel} (Editable)
                 </label>
-                <input
+                <textarea
                   id="redeem-recipient"
-                  type="text"
+                  rows={1}
                   value={recipient}
-                  onChange={(e) => setRecipient(e.target.value)}
+                  onChange={(e) => setRecipient(e.target.value.replace(/[\r\n]+/g, ''))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  autoComplete="on"
+                  autoCorrect="on"
+                  spellCheck={true}
+                  enterKeyHint="done"
                   placeholder={selectedOption.inputPlaceholder}
-                  className="w-full min-h-[48px] px-4 rounded-xl bg-[#0D061C] hairline-border text-sm text-white placeholder:text-[#7E739B] focus:border-[#F5B727]"
+                  className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#0D061C] hairline-border text-sm leading-[22px] text-white placeholder:text-[#7E739B] focus:border-[#F5B727] resize-none overflow-x-auto whitespace-nowrap"
                 />
               </div>
+
+              <label className="inline-flex items-center gap-2 text-xs text-[#C3B8DE] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={saveChangesOnRedeem}
+                  onChange={(e) => setSaveChangesOnRedeem(e.target.checked)}
+                  className="h-4 w-4 accent-[#F5B727]"
+                />
+                <span>Save these payout details for next redeem</span>
+              </label>
 
               <div className="rounded-xl bg-[#0D061C] hairline-border p-4 flex items-center justify-between text-sm">
                 <span className="text-[#C3B8DE]">Amount / Coins to debit</span>
@@ -572,6 +822,107 @@ export const RedeemScreen: React.FC<RedeemScreenProps> = ({
             </form>
           )
         )}
+      </Dialog>
+
+      {/* Edit Saved Payout Details Dialog */}
+      <Dialog
+        open={editDetailsOpen}
+        onClose={() => setEditDetailsOpen(false)}
+        title="Edit Payout Details"
+        subtitle="Ye details save ho jayengi aur har redeem me auto-fill hongi."
+      >
+        <form onSubmit={handleSaveDetails} className="space-y-4" noValidate>
+          <div>
+            <label htmlFor="saved-payout-name" className="block text-xs font-medium text-[#C3B8DE] mb-1.5">
+              Full Name
+            </label>
+            <textarea
+              id="saved-payout-name"
+              rows={1}
+              value={editName}
+              onChange={(e) => setEditName(e.target.value.replace(/[\r\n]+/g, ' '))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              autoComplete="on"
+              autoCorrect="on"
+              spellCheck={true}
+              enterKeyHint="next"
+              maxLength={80}
+              placeholder="Enter your name"
+              className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#0D061C] hairline-border text-sm leading-[22px] text-white placeholder:text-[#7E739B] focus:border-[#F5B727] resize-none overflow-hidden whitespace-nowrap"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="saved-payout-email" className="block text-xs font-medium text-[#C3B8DE] mb-1.5">
+              Gmail / Email
+            </label>
+            <textarea
+              id="saved-payout-email"
+              rows={1}
+              value={editEmail}
+              onChange={(e) => setEditEmail(e.target.value.replace(/[\r\n]+/g, ''))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              autoComplete="on"
+              autoCorrect="on"
+              spellCheck={true}
+              enterKeyHint="next"
+              maxLength={180}
+              placeholder="you@gmail.com"
+              className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#0D061C] hairline-border text-sm leading-[22px] text-white placeholder:text-[#7E739B] focus:border-[#F5B727] resize-none overflow-x-auto whitespace-nowrap"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="saved-payout-upi" className="block text-xs font-medium text-[#C3B8DE] mb-1.5">
+              UPI ID (PhonePe / GPay / Paytm)
+            </label>
+            <textarea
+              id="saved-payout-upi"
+              rows={1}
+              value={editUpi}
+              onChange={(e) => setEditUpi(e.target.value.replace(/[\r\n]+/g, ''))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              autoComplete="on"
+              autoCorrect="on"
+              spellCheck={true}
+              enterKeyHint="done"
+              maxLength={100}
+              placeholder="name@okaxis"
+              className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#0D061C] hairline-border text-sm leading-[22px] text-white placeholder:text-[#7E739B] focus:border-[#F5B727] resize-none overflow-x-auto whitespace-nowrap"
+            />
+          </div>
+
+          {detailsError && (
+            <div className="flex items-start gap-2.5 px-3.5 py-3 rounded-xl bg-[#2B1218] border border-[#F87171]/30 text-xs text-[#FCA5A5]">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{detailsError}</span>
+            </div>
+          )}
+
+          <div className="flex gap-2.5">
+            <Button type="button" variant="secondary" fullWidth onClick={() => setEditDetailsOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" fullWidth isLoading={savingDetails}>
+              Save Details
+            </Button>
+          </div>
+        </form>
       </Dialog>
 
       {/* Support Dialog */}

@@ -88,6 +88,9 @@ export async function ensureUserDocument(firebaseUser: User): Promise<void> {
         notificationsEnabled: true,
         payoutAlertsEnabled: true,
         biometricLockEnabled: false,
+        savedPayoutName: displayName,
+        savedPayoutEmail: firebaseUser.email || '',
+        savedPayoutUpi: '',
         createdAt: now,
         updatedAt: now,
       });
@@ -183,6 +186,26 @@ export async function updateUserDisplayName(uid: string, displayName: string): P
   try {
     await updateDoc(doc(db, 'users', uid), {
       displayName: clean,
+      updatedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateUserPayoutDetails(
+  uid: string,
+  details: { name: string; email: string; upi: string },
+): Promise<void> {
+  const cleanName = details.name.trim().slice(0, 80);
+  const cleanEmail = details.email.trim().slice(0, 180);
+  const cleanUpi = details.upi.trim().slice(0, 100);
+  const path = `users/${uid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      savedPayoutName: cleanName,
+      savedPayoutEmail: cleanEmail,
+      savedPayoutUpi: cleanUpi,
       updatedAt: new Date().toISOString(),
     });
   } catch (error) {
@@ -945,8 +968,11 @@ export async function submitRedemptionTransaction(params: {
   amountInr: number;
   coinsPerInr: number;
   recipient: string;
+  payoutName?: string;
+  payoutEmail?: string;
+  payoutUpi?: string;
 }): Promise<RedemptionRequest> {
-  const { user, option, amountInr, coinsPerInr, recipient } = params;
+  const { user, option, amountInr, coinsPerInr, recipient, payoutName, payoutEmail, payoutUpi } = params;
   const requiredCoins = roundCoins(amountInr * coinsPerInr);
   const userRef = doc(db, 'users', user.uid);
   const requestId = makeDocId('rdm');
@@ -968,6 +994,10 @@ export async function submitRedemptionTransaction(params: {
         );
       }
 
+      const cleanPayoutName = (payoutName || '').trim().slice(0, 80);
+      const cleanPayoutEmail = (payoutEmail || '').trim().slice(0, 180);
+      const cleanPayoutUpi = (payoutUpi || '').trim().slice(0, 100);
+
       const created: RedemptionRequest = {
         id: requestId,
         userId: user.uid,
@@ -976,6 +1006,9 @@ export async function submitRedemptionTransaction(params: {
         optionId: option.id,
         optionName: option.shortLabel,
         recipient: recipient.trim(),
+        ...(cleanPayoutName ? { payoutName: cleanPayoutName } : {}),
+        ...(cleanPayoutEmail ? { payoutEmail: cleanPayoutEmail } : {}),
+        ...(cleanPayoutUpi ? { payoutUpi: cleanPayoutUpi } : {}),
         amountInr,
         coinsDebited: requiredCoins,
         status: 'pending',

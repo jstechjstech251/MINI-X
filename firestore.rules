@@ -65,6 +65,15 @@ service cloud.firestore {
               'payoutAlertsEnabled', 'biometricLockEnabled',
               'isOnline', 'lastActiveAt', 'updatedAt'
             ]) ||
+            // Saved payout details (Name, Gmail, UPI ID — never changes balances)
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'savedPayoutName', 'savedPayoutEmail', 'savedPayoutUpi', 'updatedAt'
+              ])
+              && (!('savedPayoutName' in incoming()) || (incoming().savedPayoutName is string && incoming().savedPayoutName.size() <= 80))
+              && (!('savedPayoutEmail' in incoming()) || (incoming().savedPayoutEmail is string && incoming().savedPayoutEmail.size() <= 180))
+              && (!('savedPayoutUpi' in incoming()) || (incoming().savedPayoutUpi is string && incoming().savedPayoutUpi.size() <= 100))
+            ) ||
             // Daily bonus check-in (strictly bounded single-day credit)
             (
               incoming().diff(existing()).affectedKeys().hasOnly([
@@ -280,7 +289,10 @@ service cloud.firestore {
         && incoming().userId == request.auth.uid
         && incoming().status == 'pending'
         && incoming().coinsDebited is number && incoming().coinsDebited >= 20
-        && incoming().recipient is string && incoming().recipient.size() >= 3 && incoming().recipient.size() <= 180;
+        && incoming().recipient is string && incoming().recipient.size() >= 3 && incoming().recipient.size() <= 180
+        && (!('payoutName' in incoming()) || (incoming().payoutName is string && incoming().payoutName.size() <= 80))
+        && (!('payoutEmail' in incoming()) || (incoming().payoutEmail is string && incoming().payoutEmail.size() <= 180))
+        && (!('payoutUpi' in incoming()) || (incoming().payoutUpi is string && incoming().payoutUpi.size() <= 100));
       allow update, delete: if isValidId(requestId) && isAdmin();
     }
 

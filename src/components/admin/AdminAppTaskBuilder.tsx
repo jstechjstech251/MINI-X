@@ -669,10 +669,11 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
             autoComplete="on"
             autoCorrect="on"
             spellCheck={true}
+            autoCapitalize="sentences"
             enterKeyHint="next"
             placeholder="e.g. Install & Register Bonus"
             maxLength={120}
-            className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#090514] border border-white/12 text-sm leading-[22px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-hidden whitespace-nowrap"
+            className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#090514] border border-white/12 text-sm leading-[22px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-x-auto whitespace-nowrap"
             required
           />
         </div>
@@ -710,10 +711,11 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
               autoComplete="on"
               autoCorrect="on"
               spellCheck={true}
+              autoCapitalize="sentences"
               enterKeyHint="next"
               placeholder="e.g. +0.50 Coins or Special Offer"
               maxLength={60}
-              className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#090514] border border-white/12 text-sm leading-[22px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-hidden whitespace-nowrap"
+              className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#090514] border border-white/12 text-sm leading-[22px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-x-auto whitespace-nowrap"
             />
           </div>
         </div>
@@ -771,7 +773,7 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
               spellCheck={true}
               enterKeyHint="done"
               placeholder="https://play.google.com/store/apps/..."
-              className="w-full min-h-[48px] px-4 pr-10 py-3 rounded-xl bg-[#090514] border border-white/12 text-sm leading-[22px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-hidden whitespace-nowrap"
+              className="w-full min-h-[48px] px-4 pr-10 py-3 rounded-xl bg-[#090514] border border-white/12 text-sm leading-[22px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-x-auto whitespace-nowrap"
             />
             {startLink && (
               <button
@@ -814,6 +816,7 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
             autoComplete="on"
             autoCorrect="on"
             spellCheck={true}
+            autoCapitalize="sentences"
             placeholder={'Step 1: Click Start Task below\nStep 2: Complete sign up & submit proof'}
             className="w-full p-4 rounded-xl bg-[#090514] border border-white/12 text-sm text-white placeholder:text-[#6B6280] focus:border-[#F5B727]"
           />
@@ -868,7 +871,7 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
             spellCheck={true}
             enterKeyHint="done"
             placeholder="Or paste direct image URL (https://...)"
-            className="w-full min-h-[46px] px-4 py-3 rounded-xl bg-[#090514] border border-white/12 text-xs sm:text-sm leading-[20px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-hidden whitespace-nowrap"
+            className="w-full min-h-[46px] px-4 py-3 rounded-xl bg-[#090514] border border-white/12 text-xs sm:text-sm leading-[20px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-x-auto whitespace-nowrap"
           />
         </div>
 
@@ -930,7 +933,7 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
             spellCheck={true}
             enterKeyHint="done"
             placeholder="Or paste demo screenshot URL (https://...)"
-            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#090514] border border-white/12 text-xs leading-[20px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-hidden whitespace-nowrap"
+            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#090514] border border-white/12 text-xs leading-[20px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-x-auto whitespace-nowrap"
           />
         </div>
 
@@ -977,7 +980,7 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
             spellCheck={true}
             enterKeyHint="done"
             placeholder="Or paste external MP4 video URL (optional)"
-            className="w-full min-h-[46px] px-4 py-3 rounded-xl bg-[#090514] border border-white/12 text-xs sm:text-sm leading-[20px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-hidden whitespace-nowrap"
+            className="w-full min-h-[46px] px-4 py-3 rounded-xl bg-[#090514] border border-white/12 text-xs sm:text-sm leading-[20px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-x-auto whitespace-nowrap"
           />
           {videoUrl && (
             <div className="relative rounded-2xl overflow-hidden border border-purple-400/30 bg-black">
@@ -1065,7 +1068,7 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
             spellCheck={true}
             enterKeyHint="done"
             placeholder="Or paste direct MP3/M4A audio URL (optional)"
-            className="w-full min-h-[46px] px-4 py-3 rounded-xl bg-[#090514] border border-white/12 text-xs sm:text-sm leading-[20px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-hidden whitespace-nowrap"
+            className="w-full min-h-[46px] px-4 py-3 rounded-xl bg-[#090514] border border-white/12 text-xs sm:text-sm leading-[20px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-x-auto whitespace-nowrap"
           />
           {voiceUrl && (
             <div className="rounded-2xl p-3 bg-[#090514] border border-[#34D399]/35 flex items-center gap-3">

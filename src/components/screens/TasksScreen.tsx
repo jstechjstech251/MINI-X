@@ -62,8 +62,29 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
   const [hub, setHub] = useState<HubSection>(initialHub ?? 'overview');
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [dailyLoading, setDailyLoading] = useState(false);
-  const [dismissedSessionIds, setDismissedSessionIds] = useState<string[]>([]);
+  const [dismissedSessionIds, setDismissedSessionIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('minix_dismissed_live_sessions');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
   const [now, setNow] = useState(() => new Date());
+
+  const dismissSessionId = (id: string) => {
+    setDismissedSessionIds((prev) => {
+      const next = prev.includes(id) ? prev : [...prev, id].slice(-40);
+      try {
+        window.localStorage.setItem('minix_dismissed_live_sessions', JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (initialHub) {
@@ -157,7 +178,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         onSubmitFinal={onSubmitFinal}
         onDismissResult={() => {
           if (lastDone) {
-            setDismissedSessionIds((prev) => [...prev, lastDone.id]);
+            dismissSessionId(lastDone.id);
           }
         }}
         onNotify={onNotify}
@@ -182,7 +203,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
         onSubmitFinal={onSubmitFinal}
         onDismissResult={() => {
           if (lastDone) {
-            setDismissedSessionIds((prev) => [...prev, lastDone.id]);
+            dismissSessionId(lastDone.id);
           }
         }}
         onNotify={onNotify}

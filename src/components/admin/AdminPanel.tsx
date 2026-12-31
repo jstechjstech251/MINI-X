@@ -1234,6 +1234,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
           {section === 'wb_tasks' && (
             <LiveReplyAdminSection
+              key="wb"
               category="wb"
               config={state.taskSettings.wbTaskConfig}
               schedule={state.taskSettings.wbSchedule}
@@ -1254,6 +1255,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
           {section === 'tg_tasks' && (
             <LiveReplyAdminSection
+              key="tg"
               category="tg"
               config={state.taskSettings.tgTaskConfig}
               schedule={state.taskSettings.tgSchedule}
@@ -1494,9 +1496,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                         <div className="rounded-xl bg-[#0D061C] border border-white/10 p-3 space-y-1">
                           <div className="text-[10px] font-semibold uppercase tracking-wider text-[#8E82AA]">
-                            Redeem Option &amp; UPI / Gmail
+                            Redeem Option &amp; Payout Details
                           </div>
                           <div className="font-bold text-[#F8F6FC]">{req.optionName}</div>
+                          {req.payoutName && (
+                            <div className="text-[#E4DDF5] truncate">Name: {req.payoutName}</div>
+                          )}
+                          {req.payoutEmail && req.payoutEmail !== req.recipient && (
+                            <div className="text-[#C3B8DE] truncate">Gmail: {req.payoutEmail}</div>
+                          )}
+                          {req.payoutUpi && req.payoutUpi !== req.recipient && (
+                            <div className="font-mono text-[#34D399] truncate">UPI: {req.payoutUpi}</div>
+                          )}
                           <div className="flex items-center justify-between gap-2 pt-0.5">
                             <span className="font-mono text-[#FFE066] break-all">
                               {req.recipient}

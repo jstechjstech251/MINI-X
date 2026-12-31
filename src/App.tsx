@@ -68,6 +68,7 @@ import {
   toggleRedeemOptionDoc,
   toggleTaskActive,
   updateUserDisplayName,
+  updateUserPayoutDetails,
   updateUserPreference,
   updateUserPresence,
 } from './services/firestoreService';
@@ -369,6 +370,9 @@ export default function App() {
               checkInStreak: Number(d.checkInStreak || 0),
               referredByCode: d.referredByCode || '',
               referredByUid: d.referredByUid || '',
+              savedPayoutName: d.savedPayoutName || '',
+              savedPayoutEmail: d.savedPayoutEmail || '',
+              savedPayoutUpi: d.savedPayoutUpi || '',
             },
             wallet: {
               availableCoins: Number(d.availableCoins || 0),
@@ -669,6 +673,9 @@ export default function App() {
                 referralCode: ud.referralCode || '',
                 referredByCode: ud.referredByCode || '',
                 referredByUid: ud.referredByUid || '',
+                savedPayoutName: ud.savedPayoutName || '',
+                savedPayoutEmail: ud.savedPayoutEmail || '',
+                savedPayoutUpi: ud.savedPayoutUpi || '',
                 isOnline: ud.isOnline ?? false,
                 lastActiveAt: ud.lastActiveAt || '',
                 joinedAt: ud.createdAt || '',
@@ -900,6 +907,7 @@ export default function App() {
     option: RedeemOption,
     amountInr: number,
     recipient: string,
+    payoutMeta?: { name?: string; email?: string; upi?: string; saveForFuture?: boolean },
   ): Promise<{ ok: boolean; error?: string }> => {
     if (!firebaseUid) return { ok: false, error: 'Please sign in first.' };
     try {
@@ -913,7 +921,17 @@ export default function App() {
         amountInr,
         coinsPerInr: state.config.coinsPerInr,
         recipient,
+        payoutName: payoutMeta?.name,
+        payoutEmail: payoutMeta?.email,
+        payoutUpi: payoutMeta?.upi,
       });
+      if (payoutMeta?.saveForFuture) {
+        void updateUserPayoutDetails(firebaseUid, {
+          name: payoutMeta.name || state.user.savedPayoutName || state.user.displayName,
+          email: payoutMeta.email || state.user.savedPayoutEmail || state.user.email,
+          upi: payoutMeta.upi ?? state.user.savedPayoutUpi ?? '',
+        });
+      }
       showToast(`₹${amountInr} ${option.shortLabel} request queued.`, 'success');
       return { ok: true };
     } catch (err) {
@@ -1236,6 +1254,11 @@ export default function App() {
             <RedeemScreen
               state={state}
               onBack={() => navigateTo(previousScreen === 'redeem' ? 'home' : previousScreen)}
+              onSavePayoutDetails={async (details) => {
+                if (!firebaseUid) return;
+                await updateUserPayoutDetails(firebaseUid, details);
+                showToast('Payout details saved!', 'success');
+              }}
               onSubmitRedemption={handleSubmitRedemption}
             />
           )}

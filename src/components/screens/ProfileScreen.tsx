@@ -274,13 +274,24 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <label htmlFor="profile-name" className="block text-xs font-medium text-[#C3B8DE] mb-1.5">
               Display Name
             </label>
-            <input
+            <textarea
               id="profile-name"
-              type="text"
+              rows={1}
               maxLength={60}
               value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              className="w-full min-h-[48px] px-4 rounded-xl bg-[#0D061C] hairline-border text-sm text-white focus:border-[#F5B727]"
+              onChange={(e) => setNameInput(e.target.value.replace(/[\r\n]+/g, ' '))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              autoComplete="on"
+              autoCorrect="on"
+              spellCheck={true}
+              autoCapitalize="words"
+              enterKeyHint="done"
+              className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#0D061C] hairline-border text-sm leading-[22px] text-white focus:border-[#F5B727] resize-none overflow-x-auto whitespace-nowrap"
             />
           </div>
           {nameError && <p className="text-xs text-[#FCA5A5]">{nameError}</p>}

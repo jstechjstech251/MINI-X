@@ -189,6 +189,9 @@ export interface UserProfile {
   checkInStreak: number;
   referredByCode?: string;
   referredByUid?: string;
+  savedPayoutName?: string;
+  savedPayoutEmail?: string;
+  savedPayoutUpi?: string;
   isOnline?: boolean;
   lastActiveAt?: string;
 }
@@ -328,6 +331,9 @@ export interface RedemptionRequest {
   optionId: string;
   optionName: string;
   recipient: string;
+  payoutName?: string;
+  payoutEmail?: string;
+  payoutUpi?: string;
   amountInr: number;
   coinsDebited: number;
   status: RedemptionStatus;

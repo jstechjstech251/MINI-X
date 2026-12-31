@@ -110,3 +110,130 @@ export const buildExternalLaunchHref = (raw?: string | null): string => {
 
   return safeUrl;
 };
+
+export interface ParsedVideoSource {
+  kind: 'none' | 'youtube' | 'drive' | 'direct' | 'external';
+  embedUrl: string;
+  externalUrl: string;
+}
+
+export const getYouTubeVideoId = (raw?: string | null): string => {
+  const safe = normalizeStartUrl(raw);
+  if (!safe) return '';
+  try {
+    const parsed = new URL(safe);
+    const host = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+    if (host === 'youtu.be') {
+      const id = parsed.pathname.split('/').filter(Boolean)[0] || '';
+      return /^[a-zA-Z0-9_-]{6,20}$/.test(id) ? id : '';
+    }
+    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com') {
+      const v = parsed.searchParams.get('v');
+      if (v && /^[a-zA-Z0-9_-]{6,20}$/.test(v)) return v;
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      const markerIdx = parts.findIndex((p) => p === 'shorts' || p === 'embed' || p === 'live' || p === 'v');
+      if (markerIdx >= 0 && parts[markerIdx + 1] && /^[a-zA-Z0-9_-]{6,20}$/.test(parts[markerIdx + 1])) {
+        return parts[markerIdx + 1];
+      }
+    }
+  } catch {
+    return '';
+  }
+  return '';
+};
+
+export const getGoogleDriveFileId = (raw?: string | null): string => {
+  const safe = normalizeStartUrl(raw);
+  if (!safe) return '';
+  try {
+    const parsed = new URL(safe);
+    const host = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+    if (host !== 'drive.google.com') return '';
+    const fileMatch = parsed.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/);
+    if (fileMatch?.[1]) return fileMatch[1];
+    const qId = parsed.searchParams.get('id');
+    if (qId && /^[a-zA-Z0-9_-]{10,}$/.test(qId)) return qId;
+  } catch {
+    return '';
+  }
+  return '';
+};
+
+export const isLikelyVideoUrl = (raw?: string | null): boolean => {
+  const safe = normalizeStartUrl(raw);
+  if (!safe) return false;
+  if (getYouTubeVideoId(safe) || getGoogleDriveFileId(safe)) return true;
+  try {
+    const parsed = new URL(safe);
+    const host = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+    if (/\.(mp4|webm|mov|m4v|ogg|ogv|m3u8)(\?|$)/i.test(parsed.pathname + parsed.search)) {
+      return true;
+    }
+    if (
+      host.includes('vimeo.com') ||
+      host.includes('loom.com') ||
+      host.includes('streamable.com') ||
+      host.includes('dailymotion.com') ||
+      host.includes('dai.ly') ||
+      host.includes('t.me') ||
+      host.includes('instagram.com') ||
+      host.includes('firebasestorage.googleapis.com') ||
+      host.includes('res.cloudinary.com')
+    ) {
+      return !/\.(jpg|jpeg|png|webp|gif|svg)(\?|$)/i.test(parsed.pathname);
+    }
+  } catch {
+    return false;
+  }
+  return false;
+};
+
+export const parseVideoSource = (raw?: string | null): ParsedVideoSource => {
+  const safe = normalizeStartUrl(raw);
+  if (!safe) {
+    return { kind: 'none', embedUrl: '', externalUrl: '' };
+  }
+  const ytId = getYouTubeVideoId(safe);
+  if (ytId) {
+    return {
+      kind: 'youtube',
+      embedUrl: `https://www.youtube-nocookie.com/embed/${ytId}?rel=0&playsinline=1&modestbranding=1`,
+      externalUrl: safe,
+    };
+  }
+  const driveId = getGoogleDriveFileId(safe);
+  if (driveId) {
+    return {
+      kind: 'drive',
+      embedUrl: `https://drive.google.com/file/d/${driveId}/preview`,
+      externalUrl: safe,
+    };
+  }
+  try {
+    const parsed = new URL(safe);
+    const host = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+    if (
+      /\.(mp4|webm|mov|m4v|ogg|ogv|m3u8)(\?|$)/i.test(parsed.pathname + parsed.search) ||
+      host.includes('firebasestorage.googleapis.com') ||
+      (host.includes('res.cloudinary.com') && parsed.pathname.includes('/video/'))
+    ) {
+      return { kind: 'direct', embedUrl: safe, externalUrl: safe };
+    }
+    if (
+      host.includes('t.me') ||
+      host.includes('instagram.com') ||
+      host.includes('facebook.com') ||
+      host.includes('fb.watch') ||
+      host.includes('loom.com') ||
+      host.includes('vimeo.com') ||
+      host.includes('dailymotion.com') ||
+      host.includes('dai.ly')
+    ) {
+      return { kind: 'external', embedUrl: '', externalUrl: safe };
+    }
+  } catch {
+    return { kind: 'none', embedUrl: '', externalUrl: '' };
+  }
+  // Default unknown HTTPS video URLs to direct HTML5 video with external fallback button
+  return { kind: 'direct', embedUrl: safe, externalUrl: safe };
+};

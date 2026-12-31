@@ -24,7 +24,7 @@ import {
   buildExternalLaunchHref,
   isPlayStoreUrl,
   normalizeStartUrl,
-  toSafeHttpUrl,
+  parseVideoSource,
   toSafeMediaUrl,
 } from '../../services/externalLinks';
 import { isNativeCapacitorApp, openExternalUrlNative } from '../../services/nativeAppService';
@@ -211,9 +211,10 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
     task.taskImageUrl || (task.demoMediaType === 'image' ? task.demoMediaUrl : ''),
   );
   const demoScreenshotSrc = toSafeMediaUrl(task.demoScreenshotUrl);
-  const videoSrc = toSafeHttpUrl(
+  const parsedVideo = parseVideoSource(
     task.taskVideoUrl || (task.demoMediaType === 'video' ? task.demoMediaUrl : ''),
   );
+  const videoSrc = parsedVideo.externalUrl;
   const voiceSrc = toSafeMediaUrl(task.voiceGuideUrl);
   const submissionProofSrc = toSafeMediaUrl(submission?.proofImageUrl);
   const showProofScreenshotInput =
@@ -330,16 +331,41 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
       )}
 
       {/* Task Video Guide (Lazy tap-to-play for mobile stability) */}
-      {videoSrc && (
+      {parsedVideo.kind !== 'none' && (
         <div className="rounded-2xl overflow-hidden hairline-border bg-[#0D061C]">
           {showVideo ? (
-            videoFailed ? (
+            parsedVideo.kind === 'youtube' || parsedVideo.kind === 'drive' ? (
+              <div className="aspect-video w-full bg-black">
+                <iframe
+                  src={parsedVideo.embedUrl}
+                  title={`${task.title} video guide`}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+                  allowFullScreen
+                  className="w-full h-full border-0"
+                />
+              </div>
+            ) : parsedVideo.kind === 'external' || videoFailed ? (
               <div className="p-5 text-center space-y-2.5">
-                <p className="text-xs text-[#FCA5A5]">Video load nahi hua. Direct link se dekhein:</p>
+                <p className="text-xs text-[#FCA5A5]">
+                  {videoFailed
+                    ? 'Video load nahi hua. Direct link se dekhein:'
+                    : 'Video bahar player me open hoga:'}
+                </p>
                 <a
                   href={buildExternalLaunchHref(videoSrc)}
                   target="_blank"
                   rel="noopener noreferrer external"
+                  onClick={(e) => {
+                    if (isNativeCapacitorApp()) {
+                      e.preventDefault();
+                      void openExternalUrlNative(videoSrc).then((opened) => {
+                        if (!opened) {
+                          const w = window.open(videoSrc, '_blank', 'noopener,noreferrer');
+                          if (!w) window.open(videoSrc, '_system');
+                        }
+                      });
+                    }
+                  }}
                   className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-xl gold-gradient-bg text-[#1A0D02] text-xs font-bold"
                 >
                   <Play className="h-3.5 w-3.5 fill-current" />
@@ -348,7 +374,7 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
               </div>
             ) : (
               <video
-                src={videoSrc}
+                src={parsedVideo.embedUrl}
                 controls
                 autoPlay
                 playsInline
@@ -855,9 +881,10 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
                     autoComplete="on"
                     autoCorrect="on"
                     spellCheck={true}
+                    autoCapitalize="sentences"
                     enterKeyHint="done"
                     placeholder="Enter proof details (ya upar screenshot upload karein)"
-                    className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#110E19] hairline-border text-sm leading-[22px] text-[#F6F4FA] placeholder:text-[#6B6280] focus:border-[#D4AF37] resize-none overflow-hidden whitespace-nowrap"
+                    className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#110E19] hairline-border text-sm leading-[22px] text-[#F6F4FA] placeholder:text-[#6B6280] focus:border-[#D4AF37] resize-none overflow-x-auto whitespace-nowrap"
                   />
                 </div>
               )}

@@ -21,7 +21,13 @@ import {
   Zap,
 } from 'lucide-react';
 import { formatCoins } from '../../services/currency';
-import { buildExternalLaunchHref, toSafeHttpUrl } from '../../services/externalLinks';
+import {
+  buildExternalLaunchHref,
+  isLikelyVideoUrl,
+  parseVideoSource,
+  toSafeMediaUrl,
+} from '../../services/externalLinks';
+import { isNativeCapacitorApp, openExternalUrlNative } from '../../services/nativeAppService';
 import { evaluateScheduleWindow, type ScheduleWindow } from '../../services/schedule';
 import type { LiveSession, LiveTaskConfig } from '../../types/models';
 import { Button } from '../ui/Button';
@@ -63,10 +69,33 @@ export const LiveFiveStepFlow: React.FC<LiveFiveStepFlowProps> = ({
   const [helpOpen, setHelpOpen] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
 
-  const safeMedia =
-    config.demoMediaType !== 'none' ? toSafeHttpUrl(config.demoMediaUrl) : '';
-  const hasHelpVideo = Boolean(safeMedia && config.demoMediaType === 'video');
-  const hasHelpImage = Boolean(safeMedia && config.demoMediaType === 'image');
+  const safeMedia = toSafeMediaUrl(config.demoMediaUrl);
+  const effectiveMediaType: 'none' | 'video' | 'image' = !safeMedia
+    ? 'none'
+    : config.demoMediaType === 'video' || isLikelyVideoUrl(safeMedia)
+      ? 'video'
+      : 'image';
+  const parsedVideo = effectiveMediaType === 'video' ? parseVideoSource(safeMedia) : null;
+  const isHttpVideo = Boolean(parsedVideo && parsedVideo.externalUrl);
+  const hasHelpVideo = Boolean(effectiveMediaType === 'video' && parsedVideo && parsedVideo.kind !== 'none');
+  const hasHelpImage = Boolean(effectiveMediaType === 'image' && safeMedia);
+
+  const handleOpenDemoVideo = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    const targetUrl = parsedVideo?.externalUrl || safeMedia;
+    if (!targetUrl || !(targetUrl.startsWith('http://') || targetUrl.startsWith('https://'))) {
+      e.preventDefault();
+      return;
+    }
+    if (isNativeCapacitorApp()) {
+      e.preventDefault();
+      void openExternalUrlNative(targetUrl).then((opened) => {
+        if (!opened) {
+          const w = window.open(targetUrl, '_blank', 'noopener,noreferrer');
+          if (!w) window.open(targetUrl, '_system');
+        }
+      });
+    }
+  };
 
   useEffect(() => {
     setVideoFailed(false);
@@ -721,16 +750,58 @@ export const LiveFiveStepFlow: React.FC<LiveFiveStepFlowProps> = ({
         subtitle="Task start karne se pehle guide dekh lein"
       >
         <div className="space-y-4">
-          {hasHelpVideo ? (
-            videoFailed ? (
+          {hasHelpVideo && parsedVideo ? (
+            parsedVideo.kind === 'youtube' || parsedVideo.kind === 'drive' ? (
+              <div className="space-y-3">
+                <div className="rounded-2xl overflow-hidden bg-black border border-[#F5B727]/35 aspect-video">
+                  <iframe
+                    src={parsedVideo.embedUrl}
+                    title={`${label} demo video`}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+                    allowFullScreen
+                    className="w-full h-full border-0"
+                  />
+                </div>
+                <a
+                  href={buildExternalLaunchHref(parsedVideo.externalUrl)}
+                  target="_blank"
+                  rel="noopener noreferrer external"
+                  onClick={handleOpenDemoVideo}
+                  className="w-full min-h-[44px] rounded-xl bg-[#24134A] border border-purple-400/35 hover:border-[#F5B727]/60 text-xs font-bold text-[#FFE066] inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>
+                    {parsedVideo.kind === 'youtube' ? 'Open on YouTube' : 'Open Video Outside App'}
+                  </span>
+                </a>
+              </div>
+            ) : parsedVideo.kind === 'external' ? (
+              <div className="rounded-2xl p-5 text-center space-y-3 bg-[#090514] border border-[#F5B727]/35">
+                <Play className="h-8 w-8 text-[#FFE066] mx-auto" />
+                <p className="text-xs text-[#C3B8DE]">
+                  Demo video bahar player / app me dekhne ke liye niche button par tap karein:
+                </p>
+                <a
+                  href={buildExternalLaunchHref(parsedVideo.externalUrl)}
+                  target="_blank"
+                  rel="noopener noreferrer external"
+                  onClick={handleOpenDemoVideo}
+                  className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-xl gold-gradient-bg text-[#1A0D02] text-xs font-bold"
+                >
+                  <ExternalLink className="h-4 w-4" />
+                  <span>Watch Demo Video</span>
+                </a>
+              </div>
+            ) : videoFailed ? (
               <div className="rounded-2xl p-5 text-center space-y-3 bg-[#090514] border border-purple-400/25">
                 <p className="text-xs text-[#FCA5A5]">
                   Video preview yahan load nahi hua. Niche button se bahar player me dekhein:
                 </p>
                 <a
-                  href={buildExternalLaunchHref(safeMedia)}
+                  href={buildExternalLaunchHref(parsedVideo.externalUrl)}
                   target="_blank"
                   rel="noopener noreferrer external"
+                  onClick={handleOpenDemoVideo}
                   className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-xl gold-gradient-bg text-[#1A0D02] text-xs font-bold"
                 >
                   <ExternalLink className="h-4 w-4" />
@@ -741,7 +812,7 @@ export const LiveFiveStepFlow: React.FC<LiveFiveStepFlowProps> = ({
               <div className="space-y-3">
                 <div className="rounded-2xl overflow-hidden bg-black border border-[#F5B727]/35">
                   <video
-                    src={safeMedia}
+                    src={parsedVideo.embedUrl}
                     controls
                     playsInline
                     preload="metadata"
@@ -749,15 +820,18 @@ export const LiveFiveStepFlow: React.FC<LiveFiveStepFlowProps> = ({
                     className="w-full max-h-[55vh] bg-black"
                   />
                 </div>
-                <a
-                  href={buildExternalLaunchHref(safeMedia)}
-                  target="_blank"
-                  rel="noopener noreferrer external"
-                  className="w-full min-h-[44px] rounded-xl bg-[#24134A] border border-purple-400/35 hover:border-[#F5B727]/60 text-xs font-bold text-[#FFE066] inline-flex items-center justify-center gap-2 transition-colors"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  <span>Open Video Outside App</span>
-                </a>
+                {isHttpVideo && (
+                  <a
+                    href={buildExternalLaunchHref(parsedVideo.externalUrl)}
+                    target="_blank"
+                    rel="noopener noreferrer external"
+                    onClick={handleOpenDemoVideo}
+                    className="w-full min-h-[44px] rounded-xl bg-[#24134A] border border-purple-400/35 hover:border-[#F5B727]/60 text-xs font-bold text-[#FFE066] inline-flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    <span>Open Video Outside App</span>
+                  </a>
+                )}
               </div>
             )
           ) : hasHelpImage ? (

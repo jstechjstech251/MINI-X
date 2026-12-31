@@ -132,7 +132,10 @@ export const AppTaskHubView: React.FC<AppTaskHubViewProps> = ({
 
   const handleClaimNow = () => {
     const nextUnfinished =
-      tasks.find((t) => !submissionByTaskId.has(t.id)) ?? tasks[0] ?? null;
+      tasks.find((t) => {
+        const sub = submissionByTaskId.get(t.id);
+        return !sub || sub.status === 'rejected';
+      }) ?? tasks[0] ?? null;
     if (nextUnfinished) {
       onSelectTask(nextUnfinished.id);
     } else {
