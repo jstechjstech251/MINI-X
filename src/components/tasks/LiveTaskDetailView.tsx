@@ -69,6 +69,7 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
   const [copiedText, setCopiedText] = useState<string | null>(null);
   const [showVideo, setShowVideo] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
+  const [retryingRejected, setRetryingRejected] = useState(false);
   const [hasStartedTask, setHasStartedTask] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem(`minix_started_task_${task.id}`) === '1';
@@ -80,6 +81,7 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
   useEffect(() => {
     setShowVideo(false);
     setVideoFailed(false);
+    setRetryingRejected(false);
     setProofImageUrl('');
     setZoomImageUrl(null);
     setError(null);
@@ -98,7 +100,10 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
 
   const scheduleStatus = schedule ? evaluateScheduleWindow(schedule, now) : null;
   const isTimedCategory = task.category === 'wb' || task.category === 'tg';
-  const windowClosed = Boolean(isTimedCategory && scheduleStatus && !scheduleStatus.isOpen && !submission);
+  const isRetrying = Boolean(submission?.status === 'rejected' && retryingRejected);
+  const windowClosed = Boolean(
+    isTimedCategory && scheduleStatus && !scheduleStatus.isOpen && (!submission || isRetrying),
+  );
 
   const handleCopy = async (value: string) => {
     try {
@@ -145,6 +150,7 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
         proofText: proofText.trim() || undefined,
         proofImageUrl: proofImageUrl || undefined,
       });
+      setRetryingRejected(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to submit task.');
     } finally {
@@ -378,7 +384,7 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
       )}
 
       {/* LIVE STATUS VIEW (After Submission) */}
-      {submission ? (
+      {submission && !isRetrying ? (
         <div className="space-y-5">
           <Card
             variant="hero"
@@ -451,6 +457,30 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
                     />
                     <span>View Uploaded Screenshot</span>
                   </button>
+                )}
+                {submission.status === 'rejected' && (
+                  <div className="mt-4">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRetryingRejected(true);
+                        setHasStartedTask(false);
+                        setProofImageUrl('');
+                        setProofText('');
+                        setMobileNumber('');
+                        setError(null);
+                        try {
+                          window.localStorage.removeItem(`minix_started_task_${task.id}`);
+                        } catch {
+                          // ignore storage errors
+                        }
+                      }}
+                      className="min-h-[44px] px-5 rounded-xl gold-gradient-bg text-[#1A0D02] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer hover:brightness-105 transition-all"
+                    >
+                      <Play className="h-4 w-4 fill-current" />
+                      <span>Try Task Again</span>
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
@@ -560,6 +590,33 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
       ) : (
         /* PRE-SUBMISSION VIEW */
         <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+          {isRetrying && submission && (
+            <div className="rounded-2xl p-4 bg-[#2C1D09] border border-[#FBBF24]/45 flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <AlertCircle className="h-4 w-4 text-[#FBBF24] shrink-0 mt-0.5" />
+                <div className="text-xs text-[#FDE68A] leading-relaxed">
+                  <div className="font-bold text-[#FFE066]">
+                    Re-Submitting Rejected Task
+                  </div>
+                  <p className="mt-0.5 text-[#FDE68A]/90">
+                    {submission.adminNote
+                      ? `Reason: ${submission.adminNote}`
+                      : 'Pehle submission reject hua tha. Sahi screenshot/proof ke saath dobara submit karein.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setRetryingRejected(false);
+                  setError(null);
+                }}
+                className="text-xs font-semibold text-[#FDE68A] hover:text-white underline shrink-0 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
           <Card className="space-y-4">
             <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/[0.06]">
               <div className="flex items-center gap-2.5 text-sm font-medium text-[#F6F4FA]">
@@ -784,13 +841,23 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
                   >
                     {task.proofLabel || 'Completion Proof (Username / Reference ID)'}
                   </label>
-                  <input
+                  <textarea
                     id="task-proof-input"
-                    type="text"
+                    rows={1}
                     value={proofText}
-                    onChange={(e) => setProofText(e.target.value)}
+                    onChange={(e) => setProofText(e.target.value.replace(/[\r\n]+/g, ' '))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    autoComplete="on"
+                    autoCorrect="on"
+                    spellCheck={true}
+                    enterKeyHint="done"
                     placeholder="Enter proof details (ya upar screenshot upload karein)"
-                    className="w-full min-h-[48px] px-4 rounded-xl bg-[#110E19] hairline-border text-sm text-[#F6F4FA] placeholder:text-[#6B6280] focus:border-[#D4AF37]"
+                    className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#110E19] hairline-border text-sm leading-[22px] text-[#F6F4FA] placeholder:text-[#6B6280] focus:border-[#D4AF37] resize-none overflow-hidden whitespace-nowrap"
                   />
                 </div>
               )}
@@ -824,7 +891,9 @@ export const LiveTaskDetailView: React.FC<LiveTaskDetailViewProps> = ({
                     ? 'Currently Closed'
                     : submitting
                       ? 'Submitting…'
-                      : 'Confirm & Submit'}
+                      : isRetrying
+                        ? 'Confirm & Re-Submit'
+                        : 'Confirm & Submit'}
                 </span>
               </button>
             </>

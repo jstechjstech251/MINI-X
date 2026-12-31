@@ -199,6 +199,20 @@ jobs:
                   1,
               )
 
+          if "windowSoftInputMode" not in text:
+              if 'android:launchMode="singleTask"' in text:
+                  text = text.replace(
+                      'android:launchMode="singleTask"',
+                      'android:launchMode="singleTask"\n            android:windowSoftInputMode="adjustResize"',
+                      1,
+                  )
+              else:
+                  text = text.replace(
+                      "<activity",
+                      '<activity\n            android:windowSoftInputMode="adjustResize"',
+                      1,
+                  )
+
           if "default_notification_channel_id" not in text:
               fcm_meta = (
                   '        <meta-data\n'

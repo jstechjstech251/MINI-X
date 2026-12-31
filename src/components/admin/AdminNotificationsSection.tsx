@@ -651,12 +651,23 @@ export const AdminNotificationsSection: React.FC<AdminNotificationsSectionProps>
             <label className="block text-xs font-semibold text-[#C3B8DE] mb-1.5">
               Notification Title
             </label>
-            <input
+            <textarea
+              rows={1}
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => setTitle(e.target.value.replace(/[\r\n]+/g, ' '))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              autoComplete="on"
+              autoCorrect="on"
+              spellCheck={true}
+              enterKeyHint="next"
               maxLength={100}
               placeholder="Enter short title"
-              className="w-full min-h-[46px] px-4 rounded-xl bg-[#0D061C] hairline-border text-sm font-semibold text-white focus:border-[#F5B727]"
+              className="w-full min-h-[46px] px-4 py-3 rounded-xl bg-[#0D061C] hairline-border text-sm leading-[20px] font-semibold text-white focus:border-[#F5B727] resize-none overflow-hidden whitespace-nowrap"
               required
             />
           </div>
@@ -667,6 +678,9 @@ export const AdminNotificationsSection: React.FC<AdminNotificationsSectionProps>
               rows={3}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
+              autoComplete="on"
+              autoCorrect="on"
+              spellCheck={true}
               maxLength={500}
               placeholder="Write your notification message…"
               className="w-full p-3.5 rounded-xl bg-[#0D061C] hairline-border text-sm text-white focus:border-[#F5B727]"
@@ -679,16 +693,26 @@ export const AdminNotificationsSection: React.FC<AdminNotificationsSectionProps>
               Optional Image (Banner / Screenshot)
             </label>
             <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="text"
+              <textarea
+                rows={1}
                 value={imageUrl.startsWith('data:') ? '' : imageUrl}
                 onChange={(e) => {
                   setPreviewImgErr(false);
-                  setImageUrl(e.target.value);
+                  setImageUrl(e.target.value.replace(/[\r\n]+/g, ''));
                 }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.currentTarget.blur();
+                  }
+                }}
+                autoComplete="on"
+                autoCorrect="on"
+                spellCheck={true}
+                enterKeyHint="done"
                 maxLength={500}
                 placeholder="https://... (paste image link or upload)"
-                className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-[#0D061C] hairline-border text-xs sm:text-sm text-white focus:border-[#F5B727]"
+                className="flex-1 min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0D061C] hairline-border text-xs sm:text-sm leading-[20px] text-white focus:border-[#F5B727] resize-none overflow-hidden whitespace-nowrap"
               />
               <label className="min-h-[44px] px-3.5 rounded-xl bg-[#2B145B] border border-purple-300/35 text-xs font-semibold text-[#FFE066] inline-flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#3B1980] whitespace-nowrap shrink-0">
                 <ImagePlus className="h-4 w-4" />

@@ -586,9 +586,11 @@ export async function submitTaskForApproval(params: {
   const subRef = doc(db, 'task_submissions', submissionId);
   const now = new Date().toISOString();
 
+  let opType: OperationType = OperationType.CREATE;
   try {
     const existing = await getDoc(subRef);
-    if (existing.exists()) {
+    const isRejectedRetry = existing.exists() && existing.data().status === 'rejected';
+    if (existing.exists() && !isRejectedRetry) {
       const status = existing.data().status;
       if (status === 'pending') {
         throw new Error('This task is already submitted and under review.');
@@ -608,37 +610,58 @@ export async function submitTaskForApproval(params: {
           ? rawProofImg
           : '';
 
-    const payload: TaskSubmission = {
-      id: submissionId,
-      taskId: task.id,
-      taskTitle: task.title,
-      category: task.category as SubmissionCategory,
-      userId: user.uid,
-      userName: user.displayName,
-      userEmail: user.email,
-      mobileNumber: mobileNumber?.trim() || '',
-      proofText: proofText?.trim() || '',
-      ...(safeProofImg ? { proofImageUrl: safeProofImg } : {}),
-      rewardCoins: roundCoins(task.rewardCoins),
-      status: 'pending',
-      okayClicked: false,
-      adminMessage: '',
-      adminRules: task.rulesText || '',
-      copyableText: task.copyableText || '',
-      messages: [],
-      createdAt: now,
-      updatedAt: now,
-    };
+    if (isRejectedRetry) {
+      opType = OperationType.UPDATE;
+      await updateDoc(subRef, {
+        mobileNumber: mobileNumber?.trim() || '',
+        proofText: proofText?.trim() || '',
+        proofImageUrl: safeProofImg,
+        rewardCoins: roundCoins(task.rewardCoins),
+        status: 'pending',
+        okayClicked: false,
+        adminNote: '',
+        adminMessage: '',
+        adminRules: task.rulesText || '',
+        copyableText: task.copyableText || '',
+        messages: [],
+        reviewedAt: '',
+        createdAt: now,
+        updatedAt: now,
+      });
+    } else {
+      const payload: TaskSubmission = {
+        id: submissionId,
+        taskId: task.id,
+        taskTitle: task.title,
+        category: task.category as SubmissionCategory,
+        userId: user.uid,
+        userName: user.displayName,
+        userEmail: user.email,
+        mobileNumber: mobileNumber?.trim() || '',
+        proofText: proofText?.trim() || '',
+        ...(safeProofImg ? { proofImageUrl: safeProofImg } : {}),
+        rewardCoins: roundCoins(task.rewardCoins),
+        status: 'pending',
+        okayClicked: false,
+        adminMessage: '',
+        adminRules: task.rulesText || '',
+        copyableText: task.copyableText || '',
+        messages: [],
+        createdAt: now,
+        updatedAt: now,
+      };
 
-    await setDoc(subRef, payload);
+      await setDoc(subRef, payload);
+    }
+
     void createAdminAlert({
       type: 'task_submitted',
       senderUid: user.uid,
       senderName: user.displayName,
       mobileNumber: mobileNumber?.trim() || '',
       category: (task.category as 'wb' | 'tg' | 'copy' | 'app') || 'copy',
-      title: `${task.category.toUpperCase()} Task Submitted`,
-      message: `${user.displayName} submitted "${task.title}"${mobileNumber?.trim() ? ` · Mobile: ${mobileNumber.trim()}` : ''}.`,
+      title: `${task.category.toUpperCase()} Task ${isRejectedRetry ? 'Re-Submitted' : 'Submitted'}`,
+      message: `${user.displayName} ${isRejectedRetry ? 're-submitted' : 'submitted'} "${task.title}"${mobileNumber?.trim() ? ` · Mobile: ${mobileNumber.trim()}` : ''}.`,
     });
     return submissionId;
   } catch (error) {
@@ -646,11 +669,12 @@ export async function submitTaskForApproval(params: {
       error instanceof Error &&
       (error.message.includes('already submitted') ||
         error.message.includes('already completed') ||
+        error.message.includes('already reviewed') ||
         error.message.includes('previously reviewed'))
     ) {
       throw error;
     }
-    handleFirestoreError(error, OperationType.CREATE, `task_submissions/${submissionId}`);
+    handleFirestoreError(error, opType, `task_submissions/${submissionId}`);
   }
 }
 

@@ -656,12 +656,23 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
         {/* Task Name */}
         <div>
           <label className="block text-xs font-semibold text-[#C3B8DE] mb-1.5">Task Name</label>
-          <input
+          <textarea
+            rows={1}
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => setTitle(e.target.value.replace(/[\r\n]+/g, ' '))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+            }}
+            autoComplete="on"
+            autoCorrect="on"
+            spellCheck={true}
+            enterKeyHint="next"
             placeholder="e.g. Install & Register Bonus"
             maxLength={120}
-            className="w-full min-h-[48px] px-4 rounded-xl bg-[#090514] border border-white/12 text-sm text-white placeholder:text-[#6B6280] focus:border-[#F5B727]"
+            className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#090514] border border-white/12 text-sm leading-[22px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-hidden whitespace-nowrap"
             required
           />
         </div>
@@ -686,12 +697,23 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
             <label className="block text-xs font-semibold text-[#C3B8DE] mb-1.5">
               Reward Display Label (Optional)
             </label>
-            <input
+            <textarea
+              rows={1}
               value={rewardLabel}
-              onChange={(e) => setRewardLabel(e.target.value)}
+              onChange={(e) => setRewardLabel(e.target.value.replace(/[\r\n]+/g, ' '))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              autoComplete="on"
+              autoCorrect="on"
+              spellCheck={true}
+              enterKeyHint="next"
               placeholder="e.g. +0.50 Coins or Special Offer"
               maxLength={60}
-              className="w-full min-h-[48px] px-4 rounded-xl bg-[#090514] border border-white/12 text-sm text-white placeholder:text-[#6B6280] focus:border-[#F5B727]"
+              className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#090514] border border-white/12 text-sm leading-[22px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-hidden whitespace-nowrap"
             />
           </div>
         </div>
@@ -728,18 +750,28 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
             </button>
           </div>
           <div className="relative">
-            <input
-              type="text"
+            <textarea
+              rows={1}
               value={startLink}
-              onChange={(e) => setStartLink(e.target.value)}
+              onChange={(e) => setStartLink(e.target.value.replace(/[\r\n]+/g, ''))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
               onBlur={() => {
                 const cleaned = normalizeStartUrl(startLink);
                 if (cleaned && cleaned !== startLink.trim()) {
                   setStartLink(cleaned);
                 }
               }}
+              autoComplete="on"
+              autoCorrect="on"
+              spellCheck={true}
+              enterKeyHint="done"
               placeholder="https://play.google.com/store/apps/..."
-              className="w-full min-h-[48px] px-4 pr-10 rounded-xl bg-[#090514] border border-white/12 text-sm text-white placeholder:text-[#6B6280] focus:border-[#F5B727]"
+              className="w-full min-h-[48px] px-4 pr-10 py-3 rounded-xl bg-[#090514] border border-white/12 text-sm leading-[22px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-hidden whitespace-nowrap"
             />
             {startLink && (
               <button
@@ -779,6 +811,9 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
             rows={4}
             value={rulesText}
             onChange={(e) => setRulesText(e.target.value)}
+            autoComplete="on"
+            autoCorrect="on"
+            spellCheck={true}
             placeholder={'Step 1: Click Start Task below\nStep 2: Complete sign up & submit proof'}
             className="w-full p-4 rounded-xl bg-[#090514] border border-white/12 text-sm text-white placeholder:text-[#6B6280] focus:border-[#F5B727]"
           />
@@ -818,12 +853,22 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
               />
             </label>
           )}
-          <input
-            type="text"
+          <textarea
+            rows={1}
             value={imageUrl.startsWith('data:') ? '' : imageUrl}
-            onChange={(e) => setImageUrl(e.target.value)}
+            onChange={(e) => setImageUrl(e.target.value.replace(/[\r\n]+/g, ''))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+            }}
+            autoComplete="on"
+            autoCorrect="on"
+            spellCheck={true}
+            enterKeyHint="done"
             placeholder="Or paste direct image URL (https://...)"
-            className="w-full min-h-[46px] px-4 rounded-xl bg-[#090514] border border-white/12 text-xs sm:text-sm text-white placeholder:text-[#6B6280] focus:border-[#F5B727]"
+            className="w-full min-h-[46px] px-4 py-3 rounded-xl bg-[#090514] border border-white/12 text-xs sm:text-sm leading-[20px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-hidden whitespace-nowrap"
           />
         </div>
 
@@ -870,12 +915,22 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
               />
             </label>
           )}
-          <input
-            type="text"
+          <textarea
+            rows={1}
             value={demoScreenshotUrl.startsWith('data:') ? '' : demoScreenshotUrl}
-            onChange={(e) => setDemoScreenshotUrl(e.target.value)}
+            onChange={(e) => setDemoScreenshotUrl(e.target.value.replace(/[\r\n]+/g, ''))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+            }}
+            autoComplete="on"
+            autoCorrect="on"
+            spellCheck={true}
+            enterKeyHint="done"
             placeholder="Or paste demo screenshot URL (https://...)"
-            className="w-full min-h-[44px] px-4 rounded-xl bg-[#090514] border border-white/12 text-xs text-white placeholder:text-[#6B6280] focus:border-[#F5B727]"
+            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#090514] border border-white/12 text-xs leading-[20px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-hidden whitespace-nowrap"
           />
         </div>
 
@@ -907,12 +962,22 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
               disabled={uploadingVideo}
             />
           </label>
-          <input
-            type="text"
+          <textarea
+            rows={1}
             value={videoUrl}
-            onChange={(e) => setVideoUrl(e.target.value)}
+            onChange={(e) => setVideoUrl(e.target.value.replace(/[\r\n]+/g, ''))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+            }}
+            autoComplete="on"
+            autoCorrect="on"
+            spellCheck={true}
+            enterKeyHint="done"
             placeholder="Or paste external MP4 video URL (optional)"
-            className="w-full min-h-[46px] px-4 rounded-xl bg-[#090514] border border-white/12 text-xs sm:text-sm text-white placeholder:text-[#6B6280] focus:border-[#F5B727]"
+            className="w-full min-h-[46px] px-4 py-3 rounded-xl bg-[#090514] border border-white/12 text-xs sm:text-sm leading-[20px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-hidden whitespace-nowrap"
           />
           {videoUrl && (
             <div className="relative rounded-2xl overflow-hidden border border-purple-400/30 bg-black">
@@ -985,12 +1050,22 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
               </button>
             </div>
           )}
-          <input
-            type="text"
+          <textarea
+            rows={1}
             value={voiceUrl.startsWith('data:') ? '' : voiceUrl}
-            onChange={(e) => setVoiceUrl(e.target.value)}
+            onChange={(e) => setVoiceUrl(e.target.value.replace(/[\r\n]+/g, ''))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+            }}
+            autoComplete="on"
+            autoCorrect="on"
+            spellCheck={true}
+            enterKeyHint="done"
             placeholder="Or paste direct MP3/M4A audio URL (optional)"
-            className="w-full min-h-[46px] px-4 rounded-xl bg-[#090514] border border-white/12 text-xs sm:text-sm text-white placeholder:text-[#6B6280] focus:border-[#F5B727]"
+            className="w-full min-h-[46px] px-4 py-3 rounded-xl bg-[#090514] border border-white/12 text-xs sm:text-sm leading-[20px] text-white placeholder:text-[#6B6280] focus:border-[#F5B727] resize-none overflow-hidden whitespace-nowrap"
           />
           {voiceUrl && (
             <div className="rounded-2xl p-3 bg-[#090514] border border-[#34D399]/35 flex items-center gap-3">
@@ -1067,11 +1142,22 @@ export const AdminAppTaskBuilder: React.FC<AdminAppTaskBuilderProps> = ({
             <span>Require Proof / Username Input</span>
           </label>
           {requireProof && (
-            <input
+            <textarea
+              rows={1}
               value={proofLabel}
-              onChange={(e) => setProofLabel(e.target.value)}
+              onChange={(e) => setProofLabel(e.target.value.replace(/[\r\n]+/g, ' '))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              autoComplete="on"
+              autoCorrect="on"
+              spellCheck={true}
+              enterKeyHint="done"
               placeholder="Proof label"
-              className="flex-1 min-w-[180px] min-h-[38px] px-3 rounded-xl bg-[#090514] border border-white/12 text-xs text-white"
+              className="flex-1 min-w-[180px] min-h-[38px] px-3 py-2 rounded-xl bg-[#090514] border border-white/12 text-xs leading-[20px] text-white resize-none overflow-hidden whitespace-nowrap"
             />
           )}
         </div>

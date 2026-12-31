@@ -190,6 +190,35 @@ service cloud.firestore {
           && existing().status == 'pending'
           && incoming().diff(existing()).affectedKeys().hasOnly(['okayClicked', 'okayClickedAt', 'updatedAt'])
           && incoming().okayClicked == true
+        ) ||
+        (
+          isVerifiedUser()
+          && existing().userId == request.auth.uid
+          && existing().status == 'rejected'
+          && incoming().status == 'pending'
+          && incoming().okayClicked == false
+          && incoming().userId == existing().userId
+          && incoming().taskId == existing().taskId
+          && incoming().category == existing().category
+          && exists(/databases/$(database)/documents/tasks/$(existing().taskId))
+          && incoming().rewardCoins == get(/databases/$(database)/documents/tasks/$(existing().taskId)).data.rewardCoins
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'mobileNumber', 'proofText', 'proofImageUrl', 'rewardCoins',
+            'status', 'okayClicked', 'adminNote', 'adminMessage',
+            'adminRules', 'copyableText', 'messages', 'createdAt',
+            'updatedAt', 'reviewedAt'
+          ])
+          && (!('mobileNumber' in incoming()) || (incoming().mobileNumber is string && incoming().mobileNumber.size() <= 20))
+          && (!('proofText' in incoming()) || (incoming().proofText is string && incoming().proofText.size() <= 2000))
+          && (!('proofImageUrl' in incoming()) || (incoming().proofImageUrl is string && incoming().proofImageUrl.size() <= 180000))
+          && (!('adminNote' in incoming()) || (incoming().adminNote is string && incoming().adminNote.size() == 0))
+          && (!('adminMessage' in incoming()) || (incoming().adminMessage is string && incoming().adminMessage.size() == 0))
+          && (!('reviewedAt' in incoming()) || (incoming().reviewedAt is string && incoming().reviewedAt.size() == 0))
+          && (!('adminRules' in incoming()) || (incoming().adminRules is string && incoming().adminRules.size() <= 4000))
+          && (!('copyableText' in incoming()) || (incoming().copyableText is string && incoming().copyableText.size() <= 500))
+          && (!('messages' in incoming()) || (incoming().messages is list && incoming().messages.size() == 0))
+          && incoming().createdAt is string && incoming().createdAt.size() <= 40
+          && incoming().updatedAt is string && incoming().updatedAt.size() <= 40
         )
       );
 
