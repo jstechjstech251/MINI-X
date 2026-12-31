@@ -390,10 +390,10 @@ export const LiveReplyAdminSection: React.FC<LiveReplyAdminSectionProps> = ({
             </select>
             <label className="min-h-[42px] px-3.5 rounded-xl bg-[#23163A] hairline-gold text-xs font-medium text-[#F0D27D] inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0">
               <Upload className="h-3.5 w-3.5" />
-              <span>{uploading ? 'Processing…' : 'Upload Image'}</span>
+              <span>{uploading ? 'Processing…' : 'Upload Image (Gallery)'}</span>
               <input
                 type="file"
-                accept="image/*,video/*"
+                accept="image/*"
                 onChange={handleUpload}
                 className="hidden"
                 disabled={uploading}

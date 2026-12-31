@@ -63,6 +63,24 @@ jobs:
 
       - name: Patch CapacitorWebView for Gboard suggestions & voice mic
         run: |
+          echo "=== Verifying captureInput=false in synced Capacitor config ==="
+          if [ -f "android/app/src/main/assets/capacitor.config.json" ]; then
+            cat android/app/src/main/assets/capacitor.config.json
+            python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path("android/app/src/main/assets/capacitor.config.json")
+          cfg = json.loads(p.read_text(encoding="utf-8"))
+          android = cfg.setdefault("android", {})
+          if android.get("captureInput") is not False:
+              android["captureInput"] = False
+              p.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+              print("Forced android.captureInput = false in synced assets/capacitor.config.json")
+          else:
+              print("Verified android.captureInput is already false.")
+          PY
+          fi
+
           python3 - <<'PY'
           from pathlib import Path
           import re
@@ -76,12 +94,21 @@ jobs:
               raise SystemExit(0)
 
           src = target.read_text(encoding="utf-8")
-          if "MINIX_KEYBOARD_FIX" in src:
-              print("MINIX_KEYBOARD_FIX already applied.")
+          if "MINIX_KEYBOARD_FIX_V2" in src:
+              print("MINIX_KEYBOARD_FIX_V2 already applied.")
               raise SystemExit(0)
 
+          # Bypass Capacitor's BaseInputConnection(this, false) branch completely
+          # because BaseInputConnection breaks Gboard voice input, suggestions, and autocorrect.
+          src, bypassed = re.subn(
+              r"\bif\s*\(\s*captureInput\s*\)\s*\{",
+              "if (false && captureInput) { // MINIX_KEYBOARD_FIX_V2: never replace Chromium InputConnection",
+              src,
+          )
+          print(f"Disabled captureInput BaseInputConnection bypass (matches={bypassed})")
+
           helper_code = """
-              // MINIX_KEYBOARD_FIX: Enable Gboard word suggestions & voice mic on non-password WebView text fields
+              // MINIX_KEYBOARD_FIX_V2: Keep Chromium's native InputConnection & enable Gboard suggestions + voice mic
               private static void applyMiniXEditorInfo(android.view.inputmethod.EditorInfo outAttrs) {
                   if (outAttrs == null) return;
                   int inputClass = outAttrs.inputType & android.text.InputType.TYPE_MASK_CLASS;
@@ -90,23 +117,28 @@ jobs:
                       variation == android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD ||
                       variation == android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
                       variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD;
+                  boolean isEmail =
+                      variation == android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+                      variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS;
                   if (inputClass == android.text.InputType.TYPE_CLASS_TEXT && !isPassword) {
                       outAttrs.inputType &= ~android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
                       outAttrs.imeOptions &= ~android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
-                      int baseType = outAttrs.inputType & ~android.text.InputType.TYPE_MASK_VARIATION;
-                      if (variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT ||
-                          variation == android.text.InputType.TYPE_TEXT_VARIATION_URI ||
-                          variation == android.text.InputType.TYPE_TEXT_VARIATION_FILTER) {
-                          outAttrs.inputType = baseType | android.text.InputType.TYPE_TEXT_VARIATION_NORMAL;
+                      if (!isEmail) {
+                          int baseType = outAttrs.inputType & ~android.text.InputType.TYPE_MASK_VARIATION;
+                          if (variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT ||
+                              variation == android.text.InputType.TYPE_TEXT_VARIATION_FILTER) {
+                              outAttrs.inputType = baseType | android.text.InputType.TYPE_TEXT_VARIATION_NORMAL;
+                          }
+                          outAttrs.inputType |= android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT;
                       }
-                      outAttrs.inputType |= android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT;
-                      if (outAttrs.privateImeOptions != null) {
-                          outAttrs.privateImeOptions = outAttrs.privateImeOptions
+                      if (outAttrs.privateImeOptions != null && !outAttrs.privateImeOptions.isEmpty()) {
+                          String cleaned = outAttrs.privateImeOptions
                               .replace("noMicrophoneKey", "")
                               .replaceAll("(^|,)nm(,|$)", "$1$2")
                               .replaceAll(",+", ",")
                               .replaceAll("^,|,$", "")
                               .trim();
+                          outAttrs.privateImeOptions = cleaned.isEmpty() ? null : cleaned;
                       }
                   }
               }
@@ -130,26 +162,26 @@ jobs:
               body = src[start:idx - 1]
               patched_body = re.sub(
                   r"\breturn\s+super\.onCreateInputConnection\s*\(\s*" + re.escape(param) + r"\s*\)\s*;",
-                  f"android.view.inputmethod.InputConnection __mxIc = super.onCreateInputConnection({param});\n        applyMiniXEditorInfo({param});\n        return __mxIc;",
+                  f"android.view.inputmethod.InputConnection __mxIc = super.onCreateInputConnection({param});\n        if (__mxIc != null) {{ applyMiniXEditorInfo({param}); }}\n        return __mxIc;",
                   body,
               )
               if patched_body == body:
-                  # Also apply before calling super when no direct return super matched
                   patched_body = (
                       f"\n        android.view.inputmethod.InputConnection __mxIc = super.onCreateInputConnection({param});\n"
-                      f"        applyMiniXEditorInfo({param});\n"
+                      f"        if (__mxIc != null) {{ applyMiniXEditorInfo({param}); }}\n"
                       f"        return __mxIc;\n    "
                   )
               src = src[:start] + patched_body + src[idx - 1:]
-              last_brace = src.rfind("}")
-              src = src[:last_brace] + helper_code + "}\n"
+              if "applyMiniXEditorInfo(" in src and "private static void applyMiniXEditorInfo" not in src:
+                  last_brace = src.rfind("}")
+                  src = src[:last_brace] + helper_code + "}\n"
           else:
               override_method = (
                   "\n    @Override\n"
                   "    public android.view.inputmethod.InputConnection onCreateInputConnection(android.view.inputmethod.EditorInfo outAttrs) {\n"
-                  "        android.view.inputmethod.InputConnection ic = super.onCreateInputConnection(outAttrs);\n"
-                  "        applyMiniXEditorInfo(outAttrs);\n"
-                  "        return ic;\n"
+                  "        android.view.inputmethod.InputConnection __mxIc = super.onCreateInputConnection(outAttrs);\n"
+                  "        if (__mxIc != null) { applyMiniXEditorInfo(outAttrs); }\n"
+                  "        return __mxIc;\n"
                   "    }\n"
                   + helper_code
               )
@@ -157,7 +189,8 @@ jobs:
               src = src[:last_brace] + override_method + "}\n"
 
           target.write_text(src, encoding="utf-8")
-          print(f"Applied MINIX_KEYBOARD_FIX to {target} cleanly!")
+          print(f"=== Patched {target} (MINIX_KEYBOARD_FIX_V2) ===")
+          print(target.read_text(encoding="utf-8"))
           PY
 
       - name: Generate MINI X App Icons & Dark Splash Screen
