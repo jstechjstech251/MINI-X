@@ -27,6 +27,7 @@ export type AdminSectionId =
   | 'approved_tasks'
   | 'rejected_tasks'
   | 'redeem_options'
+  | 'referrals'
   | 'payouts'
   | 'notifications'
   | 'users';
@@ -169,6 +170,8 @@ export interface TaskSettingsDoc {
   autoNotify?: AutoNotifyConfig;
   autoAlertLog?: Record<string, string>;
   appTaskCarouselSeconds?: number; // Top App Tasks auto-rotate timer (default 2s)
+  referralDownloadUrl?: string; // Admin-set store / APK download redirect URL
+  referralShareMessage?: string; // Optional custom referral invite message
   updatedAt?: string;
 }
 

@@ -7,13 +7,17 @@ import {
   CheckCircle2,
   Coins,
   Copy,
+  ExternalLink,
   Gift,
   Link2,
   Share2,
   Ticket,
   Users,
 } from 'lucide-react';
+import { buildReferralShareMessage } from '../../data/seedConfig';
 import { formatCoins } from '../../services/currency';
+import { normalizeStartUrl } from '../../services/externalLinks';
+import { openExternalUrlNative } from '../../services/nativeAppService';
 import type { MiniXState } from '../../types/models';
 import { EmptyState } from '../ui/StateViews';
 
@@ -33,6 +37,7 @@ export const ReferralsScreen: React.FC<ReferralsScreenProps> = ({
   const { user, config, referrals } = state;
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedMessage, setCopiedMessage] = useState(false);
   const [codeInput, setCodeInput] = useState('');
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
@@ -56,10 +61,18 @@ export const ReferralsScreen: React.FC<ReferralsScreenProps> = ({
     }
   }, [user.referralCode, user.referredByCode]);
 
-  const referralLink =
+  const fallbackReferralLink =
     typeof window !== 'undefined'
       ? `${window.location.origin}?ref=${encodeURIComponent(user.referralCode)}`
       : `https://minix.app?ref=${encodeURIComponent(user.referralCode)}`;
+
+  const adminStoreLink = normalizeStartUrl(state.taskSettings.referralDownloadUrl);
+  const referralLink = adminStoreLink || fallbackReferralLink;
+  const inviteMessage = buildReferralShareMessage({
+    referralCode: user.referralCode,
+    downloadUrl: referralLink,
+    customMessage: state.taskSettings.referralShareMessage,
+  });
 
   const totalReferrals = referrals.length;
   const successfulReferrals = referrals.filter(
@@ -85,24 +98,42 @@ export const ReferralsScreen: React.FC<ReferralsScreenProps> = ({
     try {
       await navigator.clipboard.writeText(referralLink);
       setCopiedLink(true);
-      onNotify('Referral link copied!', 'success');
+      onNotify(
+        adminStoreLink ? 'App download link copied!' : 'Referral link copied!',
+        'success',
+      );
       window.setTimeout(() => setCopiedLink(false), 1800);
     } catch {
       onNotify('Unable to copy link — share your code instead.', 'info');
     }
   };
 
+  const handleCopyMessage = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteMessage);
+      setCopiedMessage(true);
+      onNotify('Invite message, code & link copied!', 'success');
+      window.setTimeout(() => setCopiedMessage(false), 1800);
+    } catch {
+      onNotify('Unable to copy message — please copy manually.', 'info');
+    }
+  };
+
+  const handleOpenDownloadLink = async () => {
+    if (!referralLink) return;
+    await openExternalUrlNative(referralLink);
+  };
+
   const handleShare = async () => {
-    const shareText = `Join MINI X — MINI REWARDS. BIG EXPERIENCE. Use my referral code ${user.referralCode}: ${referralLink}`;
     if (navigator.share) {
       try {
-        await navigator.share({ title: 'MINI X Invite', text: shareText });
+        await navigator.share({ title: 'Join MINI X', text: inviteMessage });
         return;
       } catch {
         // user dismissed
       }
     }
-    await handleCopyLink();
+    await handleCopyMessage();
   };
 
   const handleApplySubmit = async (event: React.FormEvent) => {
@@ -214,6 +245,45 @@ export const ReferralsScreen: React.FC<ReferralsScreenProps> = ({
         >
           <Share2 className="h-4 w-4" />
           <span className="whitespace-nowrap">Share Now</span>
+        </button>
+      </div>
+
+      {/* Professional Invite Message Preview + Direct Store Link */}
+      <div className="rounded-3xl p-4 sm:p-5 purple-card-surface space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-xs font-bold uppercase tracking-wider text-[#FFE066]">
+            Invite Message Preview
+          </div>
+          <button
+            type="button"
+            onClick={handleCopyMessage}
+            className="min-h-[32px] px-3 rounded-full bg-[#3B1980] border border-purple-300/35 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 hover:bg-[#5B21B6] transition-colors cursor-pointer shrink-0"
+          >
+            {copiedMessage ? (
+              <Check className="h-3.5 w-3.5 text-[#34D399]" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
+            <span>{copiedMessage ? 'Copied' : 'Copy Message'}</span>
+          </button>
+        </div>
+
+        <pre className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-[#E9D5FF] bg-[#0D061C] border border-purple-400/25 rounded-2xl p-3.5">
+          {inviteMessage}
+        </pre>
+
+        <button
+          type="button"
+          onClick={handleOpenDownloadLink}
+          className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#190D35] border border-[#F5B727]/40 flex items-center justify-between gap-2 text-left hover:border-[#F5B727] transition-colors cursor-pointer"
+        >
+          <div className="min-w-0">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-[#FFE066]">
+              {adminStoreLink ? 'Official App Download Link' : 'Invite Link'}
+            </div>
+            <div className="text-xs text-[#F8F6FC] truncate">{referralLink}</div>
+          </div>
+          <ExternalLink className="h-4 w-4 text-[#FFE066] shrink-0" />
         </button>
       </div>
 

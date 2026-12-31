@@ -414,6 +414,8 @@ export default function App() {
                 typeof d.appTaskCarouselSeconds === 'number' && d.appTaskCarouselSeconds >= 1
                   ? d.appTaskCarouselSeconds
                   : DEFAULT_TASK_SETTINGS.appTaskCarouselSeconds,
+              referralDownloadUrl: d.referralDownloadUrl ?? '',
+              referralShareMessage: d.referralShareMessage ?? '',
             },
             config: { ...prev.config, ...(d.coinConfig ?? {}) },
           }));

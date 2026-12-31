@@ -1,19 +1,22 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bell,
   CalendarCheck,
   Check,
   CheckCircle2,
+  ClipboardPaste,
   Clock,
   Copy,
+  ExternalLink,
   Gift,
   LayoutDashboard,
-  ListChecks,
+  Link2,
   Menu,
   MessageSquare,
   Plus,
   Send,
+  Share2,
   Smartphone,
   Sparkles,
   Ticket,
@@ -32,7 +35,11 @@ import {
   formatRelativeDate,
   formatTimeShort,
 } from '../../services/currency';
-import { toSafeMediaUrl } from '../../services/externalLinks';
+import {
+  DEFAULT_REFERRAL_SHARE_MESSAGE,
+  buildReferralShareMessage,
+} from '../../data/seedConfig';
+import { normalizeStartUrl, toSafeMediaUrl } from '../../services/externalLinks';
 import { formatElapsedSince } from '../../services/mediaService';
 import {
   evaluateScheduleWindow,
@@ -84,10 +91,8 @@ const NAV_ITEMS: Array<{
   { id: 'app_tasks', label: 'App Tasks', icon: Smartphone },
   { id: 'tg_tasks', label: 'TG Tasks', icon: Send },
   { id: 'promo_codes', label: 'Promo Codes', icon: Ticket },
-  { id: 'submissions', label: 'User Submissions', icon: ListChecks },
-  { id: 'pending_approvals', label: 'Pending Approvals', icon: Clock },
-  { id: 'approved_tasks', label: 'Approved Tasks', icon: CheckCircle2 },
-  { id: 'rejected_tasks', label: 'Rejected Tasks', icon: XCircle },
+  { id: 'pending_approvals', label: 'Task Approvals', icon: Clock },
+  { id: 'referrals', label: 'Referral Link', icon: Share2 },
   { id: 'redeem_options', label: 'Redeem Options', icon: Gift },
   { id: 'payouts', label: 'Payout Queue', icon: WalletCards },
   { id: 'users', label: 'Members', icon: Users },
@@ -198,6 +203,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     state.taskSettings.dailyBonus.rewards.map((n) => n.toFixed(2)),
   );
   const [tgChannelLink, setTgChannelLink] = useState(state.taskSettings.telegramChannelLink);
+
+  // Referral Download Link & Share Message Editor State
+  const [refDownloadUrl, setRefDownloadUrl] = useState(
+    state.taskSettings.referralDownloadUrl ?? '',
+  );
+  const [refShareMessage, setRefShareMessage] = useState(
+    state.taskSettings.referralShareMessage ?? '',
+  );
+  const [savingReferral, setSavingReferral] = useState(false);
+  const refDirtyRef = useRef(false);
+
+  useEffect(() => {
+    if (refDirtyRef.current) return;
+    setRefDownloadUrl(state.taskSettings.referralDownloadUrl ?? '');
+    setRefShareMessage(state.taskSettings.referralShareMessage ?? '');
+  }, [state.taskSettings.referralDownloadUrl, state.taskSettings.referralShareMessage]);
 
   // Task Modal State
   const [taskModalCategory, setTaskModalCategory] = useState<SubmissionCategory | null>(null);
@@ -430,6 +451,54 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       onNotify('Daily Bonus & Telegram settings saved.', 'success');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to save settings.', 'error');
+    }
+  };
+
+  const handleSaveReferralSettings = async () => {
+    const raw = refDownloadUrl.trim();
+    let normalized = '';
+    if (raw) {
+      normalized = normalizeStartUrl(raw);
+      if (!normalized) {
+        onNotify(
+          'Please enter a valid Play Store, GitHub, or https:// download link.',
+          'error',
+        );
+        return;
+      }
+    }
+    setSavingReferral(true);
+    try {
+      await onSaveSettings({
+        ...state.taskSettings,
+        referralDownloadUrl: normalized,
+        referralShareMessage: refShareMessage.trim(),
+      });
+      refDirtyRef.current = false;
+      setRefDownloadUrl(normalized);
+      onNotify('Referral link & invite message saved live!', 'success');
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'Failed to save referral settings.',
+        'error',
+      );
+    } finally {
+      setSavingReferral(false);
+    }
+  };
+
+  const handlePasteReferralUrl = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text && text.trim()) {
+        refDirtyRef.current = true;
+        setRefDownloadUrl(text.trim());
+        onNotify('Link pasted!', 'info');
+      } else {
+        onNotify('Clipboard is empty.', 'info');
+      }
+    } catch {
+      onNotify('Paste directly in the link box.', 'info');
     }
   };
 
@@ -1039,7 +1108,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
-          const active = section === item.id;
+          const active =
+            section === item.id ||
+            (item.id === 'pending_approvals' &&
+              (section === 'submissions' ||
+                section === 'approved_tasks' ||
+                section === 'rejected_tasks'));
           const badge =
             item.id === 'notifications'
               ? unreadAdminAlerts
@@ -1121,7 +1195,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <Menu className="h-5 w-5" />
             </button>
             <div className="text-sm font-semibold text-[#F6F4FA] truncate">
-              {NAV_ITEMS.find((n) => n.id === section)?.label}
+              {NAV_ITEMS.find((n) => n.id === section)?.label ?? 'Task Approvals'}
             </div>
           </div>
           <Button variant="ghost" size="sm" onClick={onExitAdmin}>
@@ -1373,6 +1447,178 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           {section === 'pending_approvals' && renderSubmissionsTable('pending')}
           {section === 'approved_tasks' && renderSubmissionsTable('approved')}
           {section === 'rejected_tasks' && renderSubmissionsTable('rejected')}
+
+          {section === 'referrals' && (
+            <div className="space-y-6 animate-fade-up max-w-3xl">
+              <div className="space-y-1">
+                <h1 className="text-2xl font-semibold text-[#F6F4FA]">
+                  Referral Download Link
+                </h1>
+                <p className="text-sm text-[#B4ABCA]">
+                  Set the official store or APK download link users share with friends along with
+                  their referral code and invite message.
+                </p>
+              </div>
+
+              <Card className="space-y-5">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor="admin-ref-download-url"
+                      className="text-xs font-semibold text-[#F0D27D] flex items-center gap-1.5"
+                    >
+                      <Link2 className="h-3.5 w-3.5" />
+                      <span>App Download / Store Redirect Link</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handlePasteReferralUrl}
+                      className="min-h-[30px] px-2.5 rounded-lg bg-[#23163A] border border-purple-400/30 text-[11px] font-semibold text-[#E9D5FF] inline-flex items-center gap-1 hover:border-[#F5B727]/60 cursor-pointer"
+                    >
+                      <ClipboardPaste className="h-3.5 w-3.5" />
+                      <span>Paste Link</span>
+                    </button>
+                  </div>
+                  <textarea
+                    id="admin-ref-download-url"
+                    rows={1}
+                    value={refDownloadUrl}
+                    onChange={(e) => {
+                      refDirtyRef.current = true;
+                      setRefDownloadUrl(e.target.value);
+                    }}
+                    placeholder="https://play.google.com/store/apps/details?id=... or GitHub release APK link"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl bg-[#0D061C] border border-purple-400/30 text-sm text-[#F8F6FC] placeholder:text-[#7E739B] focus:border-[#F5B727] resize-none overflow-x-auto whitespace-nowrap"
+                  />
+                  <p className="text-[11px] text-[#9E93B8]">
+                    When a user taps Copy Link or Share Now, their friend gets redirected directly
+                    to this store/download link. Leave empty to fall back to the app web link.
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor="admin-ref-share-msg"
+                      className="text-xs font-semibold text-[#F0D27D]"
+                    >
+                      Custom Invite Message (Optional)
+                    </label>
+                    {refShareMessage.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          refDirtyRef.current = true;
+                          setRefShareMessage('');
+                        }}
+                        className="text-[11px] font-semibold text-[#C4B5FD] hover:text-[#FFE066] cursor-pointer"
+                      >
+                        Use Default Message
+                      </button>
+                    )}
+                  </div>
+                  <textarea
+                    id="admin-ref-share-msg"
+                    rows={3}
+                    value={refShareMessage}
+                    onChange={(e) => {
+                      refDirtyRef.current = true;
+                      setRefShareMessage(e.target.value);
+                    }}
+                    placeholder={DEFAULT_REFERRAL_SHARE_MESSAGE}
+                    autoCapitalize="sentences"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0D061C] border border-purple-400/30 text-sm text-[#F8F6FC] placeholder:text-[#7E739B] focus:border-[#F5B727]"
+                  />
+                  <p className="text-[11px] text-[#9E93B8]">
+                    User&apos;s Referral Code and your Download Link are automatically added below
+                    this message.
+                  </p>
+                </div>
+
+                <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-[#D8B4FE]">
+                      Live Share Preview
+                    </span>
+                    {normalizeStartUrl(refDownloadUrl) && (
+                      <a
+                        href={normalizeStartUrl(refDownloadUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11px] font-semibold text-[#FFE066] inline-flex items-center gap-1 hover:underline"
+                      >
+                        <span>Test Link</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+                  <pre className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-[#E9D5FF] bg-[#0B0616] border border-purple-400/20 rounded-xl p-3.5">
+                    {buildReferralShareMessage({
+                      referralCode: 'MX-DEMO',
+                      downloadUrl:
+                        normalizeStartUrl(refDownloadUrl) || 'https://your-store-link.com/minix',
+                      customMessage: refShareMessage,
+                    })}
+                  </pre>
+                </div>
+
+                <div className="flex justify-end">
+                  <Button
+                    variant="primary"
+                    size="md"
+                    isLoading={savingReferral}
+                    onClick={handleSaveReferralSettings}
+                  >
+                    Save Referral Settings
+                  </Button>
+                </div>
+              </Card>
+
+              <Card className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-[#F8F6FC]">
+                    Recorded Referrals ({state.allReferrals.length})
+                  </h2>
+                  <span className="text-xs text-[#F0D27D] font-mono tabular-nums">
+                    +{formatCoins(state.config.referralBonusCoins)} coins / invite
+                  </span>
+                </div>
+                {state.allReferrals.length === 0 ? (
+                  <p className="text-xs text-[#9E93B8]">
+                    No user referrals recorded yet. New verified invites will appear here live.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-white/[0.06]">
+                    {state.allReferrals.slice(0, 20).map((r) => (
+                      <div
+                        key={r.id}
+                        className="py-2.5 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[#F6F4FA] truncate">
+                            {r.friendName}{' '}
+                            <span className="font-normal text-[#9E93B8]">
+                              via {r.referrerName || r.referrerCode || 'Code'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-[#9E93B8] capitalize">
+                            {r.status === 'qualified' ? 'Verified' : 'Joined'} ·{' '}
+                            {formatRelativeDate(r.createdAt)}
+                          </div>
+                        </div>
+                        <span className="font-mono font-bold text-[#34D399] shrink-0">
+                          +{formatCoins(r.rewardCoins)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            </div>
+          )}
 
           {section === 'redeem_options' && (
             <div className="space-y-5 animate-fade-up">

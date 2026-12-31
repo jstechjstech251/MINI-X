@@ -40,6 +40,24 @@ export const DEFAULT_AUTO_NOTIFY_CONFIG = {
   adminTaskAlerts: true,
 };
 
+export const DEFAULT_REFERRAL_SHARE_MESSAGE =
+  'Join MINI X — Mini Rewards. Big Experience!\nComplete simple daily tasks, earn coins & redeem via UPI, Amazon, Flipkart & Redeem Codes.';
+
+export function buildReferralShareMessage(params: {
+  referralCode: string;
+  downloadUrl?: string | null;
+  customMessage?: string | null;
+}): string {
+  const code = params.referralCode.trim() || 'MINIX';
+  const body = (params.customMessage ?? '').trim() || DEFAULT_REFERRAL_SHARE_MESSAGE;
+  const link = (params.downloadUrl ?? '').trim();
+  const lines = [body, '', `My Referral Code: ${code}`];
+  if (link) {
+    lines.push('Download App Now:', link);
+  }
+  return lines.join('\n');
+}
+
 export const DEFAULT_TASK_SETTINGS: TaskSettingsDoc = {
   wbSchedule: { ...DEFAULT_WB_TG_SCHEDULE },
   tgSchedule: { ...DEFAULT_WB_TG_SCHEDULE },
@@ -51,6 +69,8 @@ export const DEFAULT_TASK_SETTINGS: TaskSettingsDoc = {
   autoNotify: { ...DEFAULT_AUTO_NOTIFY_CONFIG },
   autoAlertLog: {},
   appTaskCarouselSeconds: 2,
+  referralDownloadUrl: '',
+  referralShareMessage: '',
 };
 
 export const DEFAULT_SEED_TASKS: RewardTask[] = [
