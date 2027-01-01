@@ -13,13 +13,22 @@ import {
 } from 'lucide-react';
 import { formatCoins, formatRelativeDate, formatTimeShort } from '../../services/currency';
 import {
+  extractHelpVideoDocId,
+  isHelpVideoDocRef,
   isLikelyVideoUrl,
   normalizeStartUrl,
   parseVideoSource,
   toSafeMediaUrl,
 } from '../../services/externalLinks';
-import { uploadTaskMedia } from '../../services/firestoreService';
-import { compressImageToDataUrl } from '../../services/mediaService';
+import {
+  loadHelpVideoDoc,
+  saveHelpVideoDoc,
+  uploadTaskMedia,
+} from '../../services/firestoreService';
+import {
+  compressImageToDataUrl,
+  encodeVideoFileToDataUrl,
+} from '../../services/mediaService';
 import { evaluateScheduleWindow, type ScheduleWindow } from '../../services/schedule';
 import type { LiveSession, LiveTaskConfig } from '../../types/models';
 import { Button } from '../ui/Button';
@@ -74,6 +83,8 @@ export const LiveReplyAdminSection: React.FC<LiveReplyAdminSectionProps> = ({
   const [sched, setSched] = useState<ScheduleWindow>(schedule);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [resolvedDocVideoUrl, setResolvedDocVideoUrl] = useState('');
+  const [videoNotice, setVideoNotice] = useState<string | null>(null);
   const dirtyRef = useRef(false);
   const markDirty = () => {
     dirtyRef.current = true;
@@ -124,6 +135,22 @@ export const LiveReplyAdminSection: React.FC<LiveReplyAdminSectionProps> = ({
     setSched(schedule);
   }, [config, schedule]);
 
+  // Resolve small gallery video stored in dedicated Firestore doc when previewing
+  useEffect(() => {
+    const docId = extractHelpVideoDocId(mediaUrl);
+    if (!docId) {
+      setResolvedDocVideoUrl('');
+      return;
+    }
+    let cancelled = false;
+    void loadHelpVideoDoc(docId).then((url) => {
+      if (!cancelled) setResolvedDocVideoUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mediaUrl]);
+
   const applyPastedOrTypedMediaUrl = (raw: string) => {
     markDirty();
     const cleaned = raw.replace(/[\r\n]+/g, '').trim();
@@ -145,6 +172,7 @@ export const LiveReplyAdminSection: React.FC<LiveReplyAdminSectionProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setVideoNotice(null);
     setUploading(true);
     try {
       if (file.type.startsWith('image/')) {
@@ -157,22 +185,51 @@ export const LiveReplyAdminSection: React.FC<LiveReplyAdminSectionProps> = ({
         setMediaUrl(compressed);
         setMediaType('image');
         onNotify(`Shared ${label} guide image ready! Click Save Settings to publish.`, 'success');
+      } else if (file.type.startsWith('video/')) {
+        // 1) Try Firebase Storage first (supports full-size videos when Blaze Storage is enabled)
+        try {
+          const url = await uploadTaskMedia(file, `${category}_demo`);
+          markDirty();
+          setMediaUrl(url);
+          setMediaType('video');
+          onNotify(`Shared ${label} video uploaded! Click Save Settings to publish.`, 'success');
+        } catch (storageErr) {
+          // 2) Free Spark plan fallback: save short gallery clip (<= 550 KB) into dedicated Firestore doc
+          if (file.size <= 550_000) {
+            const dataUrl = await encodeVideoFileToDataUrl(file, 550_000);
+            const docRefStr = await saveHelpVideoDoc(
+              category,
+              dataUrl,
+              file.type || 'video/mp4',
+              file.size,
+            );
+            markDirty();
+            setResolvedDocVideoUrl(dataUrl);
+            setMediaUrl(docRefStr);
+            setMediaType('video');
+            onNotify(
+              `Gallery video ready! Click "Save Settings" to publish for all ${label} users.`,
+              'success',
+            );
+          } else {
+            const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
+            const msg = `Selected video size ${sizeMb} MB hai. Free Spark plan par direct gallery video limit 550 KB hai (Firebase Storage Blaze required for larger videos). Is video ko compress karke <550 KB me upload karein, ya YouTube (Unlisted) / Google Drive par upload karke link upar paste karein.`;
+            setVideoNotice(msg);
+            onNotify(
+              storageErr instanceof Error && storageErr.message.includes('Storage')
+                ? `Video ${sizeMb} MB badi hai — compress karein (<550 KB) ya YouTube/Drive link paste karein.`
+                : msg,
+              'error',
+            );
+          }
+        }
       } else {
-        const url = await uploadTaskMedia(file, `${category}_demo`);
-        markDirty();
-        setMediaUrl(url);
-        setMediaType('video');
-        onNotify(`Shared ${label} video uploaded! Click Save Settings to publish.`, 'success');
+        onNotify('Sirf image ya video file select karein.', 'error');
       }
     } catch (err) {
-      onNotify(
-        file.type.startsWith('video/')
-          ? 'Free plan par direct video file upload support nahi hai. Video ko YouTube (Unlisted) ya Google Drive par daal kar link paste karein, aur Save Settings dabayein!'
-          : err instanceof Error
-            ? err.message
-            : 'Upload failed.',
-        'error',
-      );
+      const msg = err instanceof Error ? err.message : 'Upload failed.';
+      setVideoNotice(msg);
+      onNotify(msg, 'error');
     } finally {
       setUploading(false);
     }
@@ -191,6 +248,9 @@ export const LiveReplyAdminSection: React.FC<LiveReplyAdminSectionProps> = ({
       if (rawMedia.startsWith('data:image/')) {
         finalMediaUrl = rawMedia;
         finalMediaType = 'image';
+      } else if (isHelpVideoDocRef(rawMedia)) {
+        finalMediaUrl = rawMedia;
+        finalMediaType = 'video';
       } else {
         const normalized = normalizeStartUrl(rawMedia);
         if (!normalized) {
@@ -246,8 +306,13 @@ export const LiveReplyAdminSection: React.FC<LiveReplyAdminSectionProps> = ({
     }
   };
 
+  const effectivePreviewVideoSrc = isHelpVideoDocRef(mediaUrl)
+    ? resolvedDocVideoUrl
+    : mediaUrl;
   const previewVideo =
-    mediaType === 'video' ? parseVideoSource(mediaUrl) : { kind: 'none' as const, embedUrl: '', externalUrl: '' };
+    mediaType === 'video'
+      ? parseVideoSource(effectivePreviewVideoSrc)
+      : { kind: 'none' as const, embedUrl: '', externalUrl: '' };
   const previewImage = mediaType === 'image' ? toSafeMediaUrl(mediaUrl) : '';
 
   const stageLabel = (stage: LiveSession['stage']) => {
@@ -357,8 +422,11 @@ export const LiveReplyAdminSection: React.FC<LiveReplyAdminSectionProps> = ({
           <div className="flex flex-col sm:flex-row gap-2">
             <textarea
               rows={1}
-              value={mediaUrl.startsWith('data:') ? '' : mediaUrl}
-              onChange={(e) => applyPastedOrTypedMediaUrl(e.target.value)}
+              value={mediaUrl.startsWith('data:') || isHelpVideoDocRef(mediaUrl) ? '' : mediaUrl}
+              onChange={(e) => {
+                setVideoNotice(null);
+                applyPastedOrTypedMediaUrl(e.target.value);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
@@ -370,9 +438,11 @@ export const LiveReplyAdminSection: React.FC<LiveReplyAdminSectionProps> = ({
               spellCheck={true}
               enterKeyHint="done"
               placeholder={
-                mediaUrl.startsWith('data:')
-                  ? 'Gallery image attached (paste URL to replace)'
-                  : 'Paste YouTube, Drive, or MP4 video URL…'
+                isHelpVideoDocRef(mediaUrl)
+                  ? 'Gallery video attached (paste URL to replace)'
+                  : mediaUrl.startsWith('data:')
+                    ? 'Gallery image attached (paste URL to replace)'
+                    : 'Paste YouTube, Drive, or MP4 video URL…'
               }
               className="flex-1 min-h-[42px] px-3 py-2.5 rounded-xl bg-[#0D0A14] hairline-border text-xs leading-[20px] text-[#F6F4FA] resize-none overflow-x-auto whitespace-nowrap"
             />
@@ -390,18 +460,23 @@ export const LiveReplyAdminSection: React.FC<LiveReplyAdminSectionProps> = ({
             </select>
             <label className="min-h-[42px] px-3.5 rounded-xl bg-[#23163A] hairline-gold text-xs font-medium text-[#F0D27D] inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0">
               <Upload className="h-3.5 w-3.5" />
-              <span>{uploading ? 'Processing…' : 'Upload Image (Gallery)'}</span>
+              <span>{uploading ? 'Uploading…' : 'Upload Video / Image'}</span>
               <input
                 type="file"
-                accept="image/*"
+                accept="image/*,video/*"
                 onChange={handleUpload}
                 className="hidden"
                 disabled={uploading}
               />
             </label>
           </div>
+          {videoNotice && (
+            <div className="rounded-xl p-3 bg-[#33220A] border border-[#F5B727]/45 text-xs text-[#FDE68A] leading-relaxed">
+              {videoNotice}
+            </div>
+          )}
           <p className="text-[11px] text-[#9E94B8] leading-relaxed">
-            Tip: Video ke liye <span className="text-[#F0D27D]">YouTube / Shorts / Google Drive</span> ya direct <span className="text-[#F0D27D]">MP4 link</span> paste karein (free plan par 100% app ke andar play hoga). Save Settings dabana na bhulein.
+            Gallery se direct <span className="text-[#F0D27D]">Image</span> ya chhoti <span className="text-[#F0D27D]">Video (≤550 KB)</span> upload ho jayegi. Badi video ke liye <span className="text-[#F0D27D]">YouTube / Shorts / Google Drive</span> link paste karein (ya Blaze Storage enable karein). Save Settings dabana na bhulein.
           </p>
           {mediaUrl && mediaType !== 'none' && (
             <div className="space-y-2.5 rounded-2xl p-3 bg-[#0D0A14] border border-purple-400/25">
@@ -414,13 +489,15 @@ export const LiveReplyAdminSection: React.FC<LiveReplyAdminSectionProps> = ({
                   )}
                   <span className="truncate">
                     {mediaType === 'video'
-                      ? previewVideo.kind === 'youtube'
-                        ? 'YouTube video detected — plays in Help modal'
-                        : previewVideo.kind === 'drive'
-                          ? 'Google Drive video detected — plays in Help modal'
-                          : previewVideo.kind === 'external'
-                            ? 'External video link — opens outside app'
-                            : 'Direct video ready for Help modal'
+                      ? isHelpVideoDocRef(mediaUrl)
+                        ? 'Gallery video attached — plays inside Help modal'
+                        : previewVideo.kind === 'youtube'
+                          ? 'YouTube video detected — plays in Help modal'
+                          : previewVideo.kind === 'drive'
+                            ? 'Google Drive video detected — plays in Help modal'
+                            : previewVideo.kind === 'external'
+                              ? 'External video link — opens outside app'
+                              : 'Direct video ready for Help modal'
                       : `Guide image ready for all ${label} screens`}
                   </span>
                 </div>
@@ -429,6 +506,8 @@ export const LiveReplyAdminSection: React.FC<LiveReplyAdminSectionProps> = ({
                   onClick={() => {
                     markDirty();
                     setMediaUrl('');
+                    setResolvedDocVideoUrl('');
+                    setVideoNotice(null);
                     setMediaType('none');
                   }}
                   aria-label="Remove shared media"

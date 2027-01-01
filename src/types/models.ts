@@ -192,6 +192,8 @@ export interface UserProfile {
   checkInStreak: number;
   referredByCode?: string;
   referredByUid?: string;
+  wbCompletedCount?: number;
+  signupBonusClaimed?: boolean;
   savedPayoutName?: string;
   savedPayoutEmail?: string;
   savedPayoutUpi?: string;
@@ -362,9 +364,13 @@ export interface ReferralRecord {
   referrerCode?: string;
   referrerName?: string;
   friendUid?: string;
+  friendReferralCode?: string;
   friendName: string;
   status: 'joined' | 'qualified';
+  wbTasksCompleted?: number;
+  wbTasksRequired?: number;
   rewardCoins: number;
+  qualifiedAt?: string;
   createdAt: string;
 }
 

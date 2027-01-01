@@ -44,9 +44,11 @@ service cloud.firestore {
         && isOwner(userId)
         && incoming().uid == request.auth.uid
         && incoming().role == 'user'
-        && incoming().availableCoins == 0
+        && (
+          (incoming().availableCoins == 0 && incoming().lifetimeEarnedCoins == 0) ||
+          (incoming().availableCoins == 1 && incoming().lifetimeEarnedCoins == 1)
+        )
         && incoming().pendingCoins == 0
-        && incoming().lifetimeEarnedCoins == 0
         && incoming().lifetimeRedeemedCoins == 0
         && incoming().displayName is string && incoming().displayName.size() <= 100
         && incoming().email is string && incoming().email.size() <= 180;
@@ -369,6 +371,9 @@ service cloud.firestore {
         && incoming().rewardCoins is number
         && incoming().rewardCoins >= 0
         && incoming().rewardCoins <= 50
+        && (!('friendReferralCode' in incoming()) || (incoming().friendReferralCode is string && incoming().friendReferralCode.size() <= 40))
+        && (!('wbTasksCompleted' in incoming()) || incoming().wbTasksCompleted == 0)
+        && (!('wbTasksRequired' in incoming()) || incoming().wbTasksRequired == 5)
         && exists(/databases/$(database)/documents/referral_codes/$(incoming().referrerCode))
         && get(/databases/$(database)/documents/referral_codes/$(incoming().referrerCode)).data.ownerUid == incoming().referrerUid;
       allow update, delete: if isAdmin();

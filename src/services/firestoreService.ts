@@ -34,6 +34,8 @@ import type {
   TaskSubmission,
 } from '../types/models';
 
+export const REFERRAL_REQUIRED_WB_TASKS = 5;
+
 export function sanitizeId(input: string): string {
   return input.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
 }
@@ -77,11 +79,13 @@ export async function ensureUserDocument(firebaseUser: User): Promise<void> {
         referralCode,
         referredByCode: '',
         referredByUid: '',
+        wbCompletedCount: 0,
+        signupBonusClaimed: true,
         role: 'user', // Strictly 'user' on creation per Firestore rules; admin access checked by verified email
         tier: isAdmin ? 'Black' : 'Member',
-        availableCoins: 0,
+        availableCoins: 1,
         pendingCoins: 0,
-        lifetimeEarnedCoins: 0,
+        lifetimeEarnedCoins: 1,
         lifetimeRedeemedCoins: 0,
         lastCheckInDate: '',
         checkInStreak: 0,
@@ -98,6 +102,24 @@ export async function ensureUserDocument(firebaseUser: User): Promise<void> {
         code: referralCode,
         ownerUid: firebaseUser.uid,
         ownerName: displayName,
+        createdAt: now,
+      });
+      await setDoc(doc(db, 'users', firebaseUser.uid, 'ledger', 'signup_bonus'), {
+        id: 'signup_bonus',
+        userId: firebaseUser.uid,
+        title: 'Welcome Sign-Up Bonus',
+        subtitle: 'New member welcome reward',
+        type: 'bonus',
+        coins: 1,
+        createdAt: now,
+      });
+      await setDoc(doc(db, 'users', firebaseUser.uid, 'notifications', 'signup_bonus'), {
+        id: 'signup_bonus',
+        userId: firebaseUser.uid,
+        title: 'Welcome Bonus Credited! (+1.00)',
+        message: 'Welcome to MINI X! +1.00 coin sign-up bonus has been added to your wallet.',
+        category: 'rewards',
+        isRead: false,
         createdAt: now,
       });
     } else {
@@ -330,14 +352,23 @@ export async function applyReferralCodeTransaction(params: {
       const referrerName = codeData.ownerName || 'MINI X Member';
       const safeBonus = Math.min(50, Math.max(0, roundCoins(params.rewardCoins)));
 
+      const safeFriendCode = params.user.ownReferralCode
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9_-]/g, '')
+        .slice(0, 40);
+
       tx.set(referralRef, {
         id: params.user.uid,
         referrerUid: codeData.ownerUid,
         referrerCode: cleanCode,
         referrerName,
         friendUid: params.user.uid,
+        friendReferralCode: safeFriendCode,
         friendName: params.user.displayName || 'MINI X Member',
         status: 'joined',
+        wbTasksCompleted: 0,
+        wbTasksRequired: REFERRAL_REQUIRED_WB_TASKS,
         rewardCoins: safeBonus,
         createdAt: now,
       });
@@ -353,7 +384,7 @@ export async function applyReferralCodeTransaction(params: {
         id: notifId,
         userId: params.user.uid,
         title: 'Referral Code Applied',
-        message: `You joined using ${referrerName}'s code (${cleanCode}).`,
+        message: `You joined using ${referrerName}'s code (${cleanCode}). Complete ${REFERRAL_REQUIRED_WB_TASKS} approved WB tasks to unlock your friend's referral reward!`,
         category: 'account',
         isRead: false,
         createdAt: now,
@@ -512,6 +543,41 @@ export async function uploadTaskMedia(file: File, folder = 'task_media'): Promis
         ? err.message
         : 'Media upload failed. Firebase Console → Storage check karein ya HTTPS URL paste karein.',
     );
+  }
+}
+
+export async function saveHelpVideoDoc(
+  category: 'wb' | 'tg',
+  dataUrl: string,
+  mimeType: string,
+  sizeBytes: number,
+): Promise<string> {
+  const docId = `${category}_help_video`;
+  try {
+    await setDoc(doc(db, 'settings', docId), {
+      id: docId,
+      category,
+      dataUrl,
+      mimeType,
+      sizeBytes,
+      updatedAt: new Date().toISOString(),
+    });
+    return `firestore-doc:${docId}`;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `settings/${docId}`);
+  }
+}
+
+export async function loadHelpVideoDoc(docId: string): Promise<string> {
+  const safeId = sanitizeId(docId);
+  if (!safeId) return '';
+  try {
+    const snap = await getDoc(doc(db, 'settings', safeId));
+    if (!snap.exists()) return '';
+    const d = snap.data() as { dataUrl?: unknown };
+    return typeof d.dataUrl === 'string' ? d.dataUrl : '';
+  } catch {
+    return '';
   }
 }
 
@@ -789,11 +855,36 @@ export async function adminDecideSubmission(params: {
 
       const userRef = doc(db, 'users', sub.userId);
       const taskRef = doc(db, 'tasks', sub.taskId);
+      const referralRef = doc(db, 'referrals', sub.userId);
+      const settingsRef = doc(db, 'settings', 'task_config');
+
+      // ALL transaction reads MUST happen before any writes
       const userSnap = await tx.get(userRef);
       if (!userSnap.exists()) throw new Error('User document not found.');
       const taskSnap = decision === 'approved' ? await tx.get(taskRef) : null;
-      const userData = userSnap.data();
+      const isWbApproval = decision === 'approved' && sub.category === 'wb';
+      const referralSnap = isWbApproval ? await tx.get(referralRef) : null;
+      const settingsSnap = isWbApproval ? await tx.get(settingsRef) : null;
+      const refData =
+        referralSnap && referralSnap.exists()
+          ? (referralSnap.data() as {
+              status?: string;
+              referrerUid?: string;
+              rewardCoins?: number;
+              friendName?: string;
+              friendReferralCode?: string;
+              wbTasksRequired?: number;
+            })
+          : null;
+      const needsReferrerCredit = Boolean(
+        isWbApproval && refData && refData.status === 'joined' && refData.referrerUid,
+      );
+      const referrerRef = needsReferrerCredit
+        ? doc(db, 'users', String(refData?.referrerUid))
+        : null;
+      const referrerSnap = referrerRef ? await tx.get(referrerRef) : null;
 
+      const userData = userSnap.data();
       const now = new Date().toISOString();
       const rewardCoins = roundCoins(Number(sub.rewardCoins));
 
@@ -805,11 +896,17 @@ export async function adminDecideSubmission(params: {
       });
 
       if (decision === 'approved') {
-        tx.update(userRef, {
+        const nextWbCount =
+          Number(userData.wbCompletedCount || 0) + (sub.category === 'wb' ? 1 : 0);
+        const userPatch: Record<string, unknown> = {
           availableCoins: addCoins(Number(userData.availableCoins || 0), rewardCoins),
           lifetimeEarnedCoins: addCoins(Number(userData.lifetimeEarnedCoins || 0), rewardCoins),
           updatedAt: now,
-        });
+        };
+        if (sub.category === 'wb') {
+          userPatch.wbCompletedCount = nextWbCount;
+        }
+        tx.update(userRef, userPatch);
 
         if (taskSnap?.exists()) {
           tx.update(taskRef, { completionsCount: increment(1) });
@@ -826,6 +923,66 @@ export async function adminDecideSubmission(params: {
           referenceId: submissionId,
           createdAt: now,
         });
+
+        // Update referral WB progress & unlock bonus on 5th approved WB task
+        if (isWbApproval && referralSnap?.exists() && refData && refData.status === 'joined') {
+          const required = Number(refData.wbTasksRequired || REFERRAL_REQUIRED_WB_TASKS);
+          if (nextWbCount >= required && referrerRef && referrerSnap?.exists()) {
+            const liveBonusRaw = settingsSnap?.exists()
+              ? Number(settingsSnap.data()?.coinConfig?.referralBonusCoins)
+              : NaN;
+            const bonusCoins = roundCoins(
+              Math.min(
+                50,
+                Math.max(
+                  0,
+                  Number.isFinite(liveBonusRaw) ? liveBonusRaw : Number(refData.rewardCoins ?? 0.5),
+                ),
+              ),
+            );
+            tx.update(referralRef, {
+              status: 'qualified',
+              wbTasksCompleted: nextWbCount,
+              wbTasksRequired: required,
+              rewardCoins: bonusCoins,
+              qualifiedAt: now,
+            });
+            if (bonusCoins > 0) {
+              const rData = referrerSnap.data();
+              tx.update(referrerRef, {
+                availableCoins: addCoins(Number(rData.availableCoins || 0), bonusCoins),
+                lifetimeEarnedCoins: addCoins(Number(rData.lifetimeEarnedCoins || 0), bonusCoins),
+                updatedAt: now,
+              });
+              const rLedgerId = makeDocId('refb');
+              tx.set(doc(db, 'users', String(refData.referrerUid), 'ledger', rLedgerId), {
+                id: rLedgerId,
+                userId: String(refData.referrerUid),
+                title: 'Referral Bonus Approved',
+                subtitle: `${refData.friendName || sub.userName}${refData.friendReferralCode ? ` (${refData.friendReferralCode})` : ''} completed ${required} WB tasks`,
+                type: 'bonus',
+                coins: bonusCoins,
+                referenceId: sub.userId,
+                createdAt: now,
+              });
+              const rNotifId = makeDocId('ntf');
+              tx.set(doc(db, 'users', String(refData.referrerUid), 'notifications', rNotifId), {
+                id: rNotifId,
+                userId: String(refData.referrerUid),
+                title: `Referral Approved! (+${bonusCoins.toFixed(2)})`,
+                message: `${refData.friendName || sub.userName}${refData.friendReferralCode ? ` (${refData.friendReferralCode})` : ''} completed ${required} WB tasks. +${bonusCoins.toFixed(2)} coins credited!`,
+                category: 'rewards',
+                isRead: false,
+                createdAt: now,
+              });
+            }
+          } else {
+            tx.update(referralRef, {
+              wbTasksCompleted: nextWbCount,
+              wbTasksRequired: required,
+            });
+          }
+        }
       }
 
       const notifId = makeDocId('ntf');

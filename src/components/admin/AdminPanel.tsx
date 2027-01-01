@@ -211,6 +211,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [refShareMessage, setRefShareMessage] = useState(
     state.taskSettings.referralShareMessage ?? '',
   );
+  const [refBonusCoins, setRefBonusCoins] = useState(
+    String(state.taskSettings.coinConfig?.referralBonusCoins ?? 0.5),
+  );
   const [savingReferral, setSavingReferral] = useState(false);
   const refDirtyRef = useRef(false);
 
@@ -218,7 +221,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     if (refDirtyRef.current) return;
     setRefDownloadUrl(state.taskSettings.referralDownloadUrl ?? '');
     setRefShareMessage(state.taskSettings.referralShareMessage ?? '');
-  }, [state.taskSettings.referralDownloadUrl, state.taskSettings.referralShareMessage]);
+    setRefBonusCoins(
+      Number(state.taskSettings.coinConfig?.referralBonusCoins ?? 0.5).toFixed(2),
+    );
+  }, [
+    state.taskSettings.referralDownloadUrl,
+    state.taskSettings.referralShareMessage,
+    state.taskSettings.coinConfig?.referralBonusCoins,
+  ]);
 
   // Task Modal State
   const [taskModalCategory, setTaskModalCategory] = useState<SubmissionCategory | null>(null);
@@ -467,16 +477,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         return;
       }
     }
+    const parsedBonus = Number.parseFloat(refBonusCoins);
+    if (Number.isNaN(parsedBonus) || parsedBonus < 0 || parsedBonus > 50) {
+      onNotify('Enter a valid referral bonus between 0.00 and 50.00 coins.', 'error');
+      return;
+    }
+    const cleanBonus = Math.round((parsedBonus + Number.EPSILON) * 100) / 100;
     setSavingReferral(true);
     try {
       await onSaveSettings({
         ...state.taskSettings,
         referralDownloadUrl: normalized,
         referralShareMessage: refShareMessage.trim(),
+        coinConfig: {
+          ...state.taskSettings.coinConfig,
+          referralBonusCoins: cleanBonus,
+        },
       });
       refDirtyRef.current = false;
       setRefDownloadUrl(normalized);
-      onNotify('Referral link & invite message saved live!', 'success');
+      setRefBonusCoins(cleanBonus.toFixed(2));
+      onNotify(`Referral settings saved! Bonus set to +${cleanBonus.toFixed(2)} coins.`, 'success');
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : 'Failed to save referral settings.',
@@ -1452,16 +1473,44 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <div className="space-y-6 animate-fade-up max-w-3xl">
               <div className="space-y-1">
                 <h1 className="text-2xl font-semibold text-[#F6F4FA]">
-                  Referral Download Link
+                  Referral System &amp; Link
                 </h1>
                 <p className="text-sm text-[#B4ABCA]">
-                  Set the official store or APK download link users share with friends along with
-                  their referral code and invite message.
+                  Set the referral bonus coins, store/APK download link, and invite message. Bonus
+                  automatically unlocks and credits only after the referred friend completes 5
+                  approved WB tasks.
                 </p>
               </div>
 
               <Card className="space-y-5">
                 <div className="space-y-2">
+                  <label
+                    htmlFor="admin-ref-bonus-coins"
+                    className="text-xs font-semibold text-[#F0D27D] block"
+                  >
+                    Referral Bonus Coins (Auto-credited after 5 WB Tasks)
+                  </label>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                    <input
+                      id="admin-ref-bonus-coins"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="50"
+                      value={refBonusCoins}
+                      onChange={(e) => {
+                        refDirtyRef.current = true;
+                        setRefBonusCoins(e.target.value);
+                      }}
+                      className="w-full sm:w-48 min-h-[46px] px-3.5 rounded-xl bg-[#0D061C] border border-[#F5B727]/45 font-mono text-base font-bold text-[#FFE066] focus:border-[#F5B727]"
+                    />
+                    <span className="text-xs text-[#C3B8DE]">
+                      Live across the entire app. Friends join as <span className="text-[#FBBF24] font-semibold">Pending</span> and auto-approve once WB Tasks reach <span className="text-white font-semibold">5/5</span>.
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-2 pt-2 border-t border-white/[0.06]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label
                       htmlFor="admin-ref-download-url"
@@ -1578,42 +1627,71 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </Card>
 
               <Card className="space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <h2 className="text-sm font-semibold text-[#F8F6FC]">
                     Recorded Referrals ({state.allReferrals.length})
                   </h2>
                   <span className="text-xs text-[#F0D27D] font-mono tabular-nums">
-                    +{formatCoins(state.config.referralBonusCoins)} coins / invite
+                    +{formatCoins(state.config.referralBonusCoins)} coins / 5 WB tasks
                   </span>
                 </div>
                 {state.allReferrals.length === 0 ? (
                   <p className="text-xs text-[#9E93B8]">
-                    No user referrals recorded yet. New verified invites will appear here live.
+                    No user referrals recorded yet. New pending &amp; approved invites will appear
+                    here live.
                   </p>
                 ) : (
                   <div className="divide-y divide-white/[0.06]">
-                    {state.allReferrals.slice(0, 20).map((r) => (
-                      <div
-                        key={r.id}
-                        className="py-2.5 flex items-center justify-between gap-3 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-semibold text-[#F6F4FA] truncate">
-                            {r.friendName}{' '}
-                            <span className="font-normal text-[#9E93B8]">
-                              via {r.referrerName || r.referrerCode || 'Code'}
+                    {state.allReferrals.slice(0, 50).map((r) => {
+                      const done = Number(r.wbTasksCompleted || 0);
+                      const req = Number(r.wbTasksRequired || 5);
+                      const approved = r.status === 'qualified';
+                      const friendIdLabel =
+                        r.friendReferralCode || (r.friendUid ? r.friendUid.slice(0, 8) : '');
+                      return (
+                        <div
+                          key={r.id}
+                          className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="font-semibold text-[#F6F4FA] truncate">
+                              {r.friendName}{' '}
+                              {friendIdLabel && (
+                                <span className="font-mono text-[11px] text-[#FFE066]">
+                                  (ID: {friendIdLabel})
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-[#9E93B8]">
+                              Referred by{' '}
+                              <span className="text-[#E9D5FF]">
+                                {r.referrerName || r.referrerCode || 'Member'}
+                              </span>{' '}
+                              · WB Tasks: <span className="font-mono text-white">{done}/{req}</span> ·{' '}
+                              {formatRelativeDate(r.createdAt)}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                approved
+                                  ? 'bg-[#10B981]/20 text-[#34D399]'
+                                  : 'bg-[#F59E0B]/20 text-[#FBBF24]'
+                              }`}
+                            >
+                              {approved ? 'Approved' : 'Pending'}
+                            </span>
+                            <span
+                              className={`font-mono font-bold ${
+                                approved ? 'text-[#34D399]' : 'text-[#9E93B8]'
+                              }`}
+                            >
+                              +{formatCoins(approved ? r.rewardCoins : state.config.referralBonusCoins)}
                             </span>
                           </div>
-                          <div className="text-[11px] text-[#9E93B8] capitalize">
-                            {r.status === 'qualified' ? 'Verified' : 'Joined'} ·{' '}
-                            {formatRelativeDate(r.createdAt)}
-                          </div>
                         </div>
-                        <span className="font-mono font-bold text-[#34D399] shrink-0">
-                          +{formatCoins(r.rewardCoins)}
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </Card>

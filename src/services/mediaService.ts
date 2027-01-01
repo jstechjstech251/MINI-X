@@ -4,7 +4,7 @@
  */
 
 const SAFE_DATA_MEDIA_RE =
-  /^data:(image\/(jpeg|jpg|png|webp|gif)|audio\/(webm|mp4|mpeg|mp3|ogg|wav|x-m4a|m4a|aac));base64,[A-Za-z0-9+/=]+$/i;
+  /^data:(image\/(jpeg|jpg|png|webp|gif)|audio\/(webm|mp4|mpeg|mp3|ogg|wav|x-m4a|m4a|aac)|video\/(mp4|webm|quicktime|ogg|3gpp|x-m4v));base64,[A-Za-z0-9+/=]+$/i;
 
 export function isSafeDataMediaUrl(raw?: string | null): boolean {
   const trimmed = (raw || '').trim();
@@ -94,6 +94,39 @@ export async function encodeAudioBlobToDataUrl(
       'Audio file badi hai (free limit ~300KB). Chhoti voice recording karein ya MP3/M4A link paste karein.',
     );
   }
+  return dataUrl;
+}
+
+export async function encodeVideoFileToDataUrl(
+  file: File,
+  maxBytes = 550_000, // ~735 KB base64 -> safely under Firestore's 1 MB document limit
+): Promise<string> {
+  if (!file.type.startsWith('video/')) {
+    throw new Error('Please select a valid video file (MP4 or WebM).');
+  }
+  if (file.size > maxBytes) {
+    const mb = (file.size / (1024 * 1024)).toFixed(2);
+    throw new Error(
+      `Video size ${mb} MB hai (free limit 550 KB). Video compress karke upload karein, ya YouTube/Google Drive link paste karein.`,
+    );
+  }
+  const rawMime = (file.type || 'video/mp4').split(';')[0].toLowerCase();
+  const safeMime = /^video\/(mp4|webm|quicktime|ogg|3gpp|x-m4v)$/.test(rawMime)
+    ? rawMime
+    : 'video/mp4';
+  const normalizedBlob = file.type === safeMime ? file : new Blob([file], { type: safeMime });
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Video read nahi hua.'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Video read failed.'));
+    reader.readAsDataURL(normalizedBlob);
+  });
   return dataUrl;
 }
 

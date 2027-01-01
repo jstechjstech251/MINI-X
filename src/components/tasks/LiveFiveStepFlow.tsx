@@ -9,6 +9,7 @@ import {
   Copy,
   ExternalLink,
   HelpCircle,
+  Loader2,
   Megaphone,
   MessageSquare,
   Phone,
@@ -23,10 +24,13 @@ import {
 import { formatCoins } from '../../services/currency';
 import {
   buildExternalLaunchHref,
+  extractHelpVideoDocId,
+  isHelpVideoDocRef,
   isLikelyVideoUrl,
   parseVideoSource,
   toSafeMediaUrl,
 } from '../../services/externalLinks';
+import { loadHelpVideoDoc } from '../../services/firestoreService';
 import { isNativeCapacitorApp, openExternalUrlNative } from '../../services/nativeAppService';
 import { evaluateScheduleWindow, type ScheduleWindow } from '../../services/schedule';
 import type { LiveSession, LiveTaskConfig } from '../../types/models';
@@ -68,16 +72,25 @@ export const LiveFiveStepFlow: React.FC<LiveFiveStepFlowProps> = ({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
+  const [docVideoDataUrl, setDocVideoDataUrl] = useState('');
+  const [loadingDocVideo, setLoadingDocVideo] = useState(false);
 
-  const safeMedia = toSafeMediaUrl(config.demoMediaUrl);
-  const effectiveMediaType: 'none' | 'video' | 'image' = !safeMedia
-    ? 'none'
-    : config.demoMediaType === 'video' || isLikelyVideoUrl(safeMedia)
-      ? 'video'
-      : 'image';
+  const isDocVideo = isHelpVideoDocRef(config.demoMediaUrl);
+  const safeMedia = isDocVideo
+    ? toSafeMediaUrl(docVideoDataUrl)
+    : toSafeMediaUrl(config.demoMediaUrl);
+  const effectiveMediaType: 'none' | 'video' | 'image' = isDocVideo
+    ? 'video'
+    : !safeMedia
+      ? 'none'
+      : config.demoMediaType === 'video' || isLikelyVideoUrl(safeMedia)
+        ? 'video'
+        : 'image';
   const parsedVideo = effectiveMediaType === 'video' ? parseVideoSource(safeMedia) : null;
   const isHttpVideo = Boolean(parsedVideo && parsedVideo.externalUrl);
-  const hasHelpVideo = Boolean(effectiveMediaType === 'video' && parsedVideo && parsedVideo.kind !== 'none');
+  const hasHelpVideo = Boolean(
+    isDocVideo || (effectiveMediaType === 'video' && parsedVideo && parsedVideo.kind !== 'none'),
+  );
   const hasHelpImage = Boolean(effectiveMediaType === 'image' && safeMedia);
 
   const handleOpenDemoVideo = (e: React.MouseEvent<HTMLAnchorElement>) => {
@@ -99,6 +112,28 @@ export const LiveFiveStepFlow: React.FC<LiveFiveStepFlowProps> = ({
 
   useEffect(() => {
     setVideoFailed(false);
+  }, [config.demoMediaUrl, helpOpen]);
+
+  useEffect(() => {
+    if (!helpOpen) return;
+    const docId = extractHelpVideoDocId(config.demoMediaUrl);
+    if (!docId) {
+      setDocVideoDataUrl('');
+      setLoadingDocVideo(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingDocVideo(true);
+    void loadHelpVideoDoc(docId)
+      .then((url) => {
+        if (!cancelled) setDocVideoDataUrl(url);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDocVideo(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [config.demoMediaUrl, helpOpen]);
 
   useEffect(() => {
@@ -750,7 +785,12 @@ export const LiveFiveStepFlow: React.FC<LiveFiveStepFlowProps> = ({
         subtitle="Task start karne se pehle guide dekh lein"
       >
         <div className="space-y-4">
-          {hasHelpVideo && parsedVideo ? (
+          {hasHelpVideo && isDocVideo && loadingDocVideo ? (
+            <div className="rounded-2xl p-8 text-center space-y-2 bg-[#090514] border border-purple-400/25">
+              <Loader2 className="h-7 w-7 text-[#FFE066] animate-spin mx-auto" />
+              <p className="text-xs text-[#C3B8DE]">Loading help video…</p>
+            </div>
+          ) : hasHelpVideo && parsedVideo ? (
             parsedVideo.kind === 'youtube' || parsedVideo.kind === 'drive' ? (
               <div className="space-y-3">
                 <div className="rounded-2xl overflow-hidden bg-black border border-[#F5B727]/35 aspect-video">

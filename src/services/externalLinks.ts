@@ -40,6 +40,18 @@ export const normalizeStartUrl = (raw?: string | null): string => {
   return '';
 };
 
+export const HELP_VIDEO_DOC_PREFIX = 'firestore-doc:';
+
+export const isHelpVideoDocRef = (raw?: string | null): boolean =>
+  (raw || '').trim().startsWith(HELP_VIDEO_DOC_PREFIX);
+
+export const extractHelpVideoDocId = (raw?: string | null): string => {
+  const trimmed = (raw || '').trim();
+  if (!trimmed.startsWith(HELP_VIDEO_DOC_PREFIX)) return '';
+  const id = trimmed.slice(HELP_VIDEO_DOC_PREFIX.length).trim();
+  return /^[a-zA-Z0-9_-]{1,80}$/.test(id) ? id : '';
+};
+
 export const toSafeMediaUrl = (raw?: string | null): string => {
   const trimmed = (raw || '').trim();
   if (!trimmed) return '';
@@ -160,7 +172,10 @@ export const getGoogleDriveFileId = (raw?: string | null): string => {
 };
 
 export const isLikelyVideoUrl = (raw?: string | null): boolean => {
-  const safe = normalizeStartUrl(raw);
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return false;
+  if (/^data:video\//i.test(trimmed) || isHelpVideoDocRef(trimmed)) return true;
+  const safe = normalizeStartUrl(trimmed);
   if (!safe) return false;
   if (getYouTubeVideoId(safe) || getGoogleDriveFileId(safe)) return true;
   try {
@@ -189,7 +204,14 @@ export const isLikelyVideoUrl = (raw?: string | null): boolean => {
 };
 
 export const parseVideoSource = (raw?: string | null): ParsedVideoSource => {
-  const safe = normalizeStartUrl(raw);
+  const trimmed = (raw || '').trim();
+  if (!trimmed) {
+    return { kind: 'none', embedUrl: '', externalUrl: '' };
+  }
+  if (/^data:video\//i.test(trimmed) && isSafeDataMediaUrl(trimmed)) {
+    return { kind: 'direct', embedUrl: trimmed, externalUrl: '' };
+  }
+  const safe = normalizeStartUrl(trimmed);
   if (!safe) {
     return { kind: 'none', embedUrl: '', externalUrl: '' };
   }

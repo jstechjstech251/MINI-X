@@ -370,6 +370,7 @@ export default function App() {
               checkInStreak: Number(d.checkInStreak || 0),
               referredByCode: d.referredByCode || '',
               referredByUid: d.referredByUid || '',
+              wbCompletedCount: Number(d.wbCompletedCount || 0),
               savedPayoutName: d.savedPayoutName || '',
               savedPayoutEmail: d.savedPayoutEmail || '',
               savedPayoutUpi: d.savedPayoutUpi || '',

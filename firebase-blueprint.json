@@ -21,6 +21,10 @@
         "notificationsEnabled": { "type": "boolean" },
         "payoutAlertsEnabled": { "type": "boolean" },
         "biometricLockEnabled": { "type": "boolean" },
+        "referredByCode": { "type": "string", "maxLength": 40 },
+        "referredByUid": { "type": "string", "maxLength": 128 },
+        "wbCompletedCount": { "type": "integer" },
+        "signupBonusClaimed": { "type": "boolean" },
         "createdAt": { "type": "string" },
         "updatedAt": { "type": "string" }
       },
@@ -158,13 +162,33 @@
     },
     "TaskConfigSettings": {
       "title": "App & Task Settings",
-      "description": "Admin-managed WB/TG schedule timers, Daily Bonus rewards, and coin conversion config.",
+      "description": "Admin-managed WB/TG schedule timers, Daily Bonus rewards, referral link/bonus, and coin conversion config.",
       "type": "object",
       "properties": {
         "telegramChannelLink": { "type": "string", "maxLength": 300 },
+        "referralDownloadUrl": { "type": "string", "maxLength": 500 },
+        "referralShareMessage": { "type": "string", "maxLength": 800 },
         "updatedAt": { "type": "string" }
       },
       "required": []
+    },
+    "Referral": {
+      "title": "Referral Record",
+      "description": "Pending until the referred friend completes 5 approved WB tasks, then auto-approved.",
+      "type": "object",
+      "properties": {
+        "referrerUid": { "type": "string", "maxLength": 128 },
+        "referrerCode": { "type": "string", "maxLength": 40 },
+        "friendUid": { "type": "string", "maxLength": 128 },
+        "friendReferralCode": { "type": "string", "maxLength": 40 },
+        "friendName": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["joined", "qualified"] },
+        "wbTasksCompleted": { "type": "integer" },
+        "wbTasksRequired": { "type": "integer" },
+        "rewardCoins": { "type": "number" },
+        "qualifiedAt": { "type": "string" }
+      },
+      "required": ["referrerUid", "referrerCode", "friendUid", "status", "rewardCoins"]
     }
   },
   "firestore": {
@@ -175,8 +199,9 @@
     "/task_submissions/{submissionId}": { "schema": "TaskSubmission", "description": "Live user submissions with real-time admin messaging." },
     "/promo_codes/{codeId}": { "schema": "PromoCode", "description": "Promo codes configured by admin." },
     "/promo_redemptions/{redemptionId}": { "schema": "PromoRedemption", "description": "Immutable promo redemption log." },
+    "/referrals/{referralId}": { "schema": "Referral", "description": "Referral invite tracking unlocked after 5 approved WB tasks." },
     "/redeem_options/{optionId}": { "schema": "RedeemOption", "description": "Configurable payout channels." },
     "/redemption_requests/{requestId}": { "schema": "RedemptionRequest", "description": "Member payout queue." },
-    "/settings/{docId}": { "schema": "TaskConfigSettings", "description": "WB/TG schedule timers, Daily Bonus config, coin rate." }
+    "/settings/{docId}": { "schema": "TaskConfigSettings", "description": "WB/TG schedule timers, Daily Bonus config, coin rate, and help video docs." }
   }
 }

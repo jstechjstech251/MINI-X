@@ -5,6 +5,7 @@ import {
   BarChart3,
   Check,
   CheckCircle2,
+  Clock,
   Coins,
   Copy,
   ExternalLink,
@@ -198,7 +199,7 @@ export const ReferralsScreen: React.FC<ReferralsScreenProps> = ({
               <span className="block text-[#FFE066]">& Earn More Coins!</span>
             </h2>
             <p className="text-xs text-[#C3B8DE] pt-1">
-              Earn +{formatCoins(config.referralBonusCoins)} coins per verified friend.
+              Earn <span className="font-bold text-[#FFE066]">+{formatCoins(config.referralBonusCoins)} coins</span> when your friend completes <span className="font-bold text-white">5 WB tasks</span>. New users get <span className="font-bold text-[#34D399]">+1.00</span> sign-up bonus!
             </p>
           </div>
           <div className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl gold-gradient-bg flex items-center justify-center text-[#1A0D02] shadow-[0_0_26px_rgba(245,183,39,0.5)] shrink-0">
@@ -293,12 +294,18 @@ export const ReferralsScreen: React.FC<ReferralsScreenProps> = ({
           <div className="h-11 w-11 rounded-xl bg-[#10B981]/20 flex items-center justify-center text-[#34D399] shrink-0">
             <CheckCircle2 className="h-6 w-6" />
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="text-sm font-bold text-white">Referral Code Applied</div>
             <div className="text-xs text-[#C3B8DE] mt-0.5 truncate">
               Linked to code{' '}
               <span className="font-mono font-bold text-[#FFE066]">{alreadyReferredCode}</span>
               {appliedInfo?.referrerName ? ` (${appliedInfo.referrerName})` : ''}
+            </div>
+            <div className="text-[11px] text-[#6EE7B7] mt-1 font-medium">
+              Your WB Tasks: {Math.min(5, Number(user.wbCompletedCount || 0))}/5
+              {Number(user.wbCompletedCount || 0) >= 5
+                ? ' · Referral reward unlocked!'
+                : ' · Complete 5 WB tasks to unlock your friend’s bonus'}
             </div>
           </div>
         </div>
@@ -362,21 +369,29 @@ export const ReferralsScreen: React.FC<ReferralsScreenProps> = ({
           <h2 className="text-base font-bold text-[#F8F6FC]">Your Referral Stats</h2>
         </div>
 
-        <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
           <div className="rounded-2xl p-3.5 purple-card-surface text-center space-y-1">
             <Users className="h-5 w-5 text-[#60A5FA] mx-auto" />
             <div className="font-mono tabular-nums text-xl font-bold text-white">
               {totalReferrals}
             </div>
-            <div className="text-[11px] text-[#C3B8DE] leading-tight">Total Referrals</div>
+            <div className="text-[11px] text-[#C3B8DE] leading-tight">Total Friends</div>
+          </div>
+
+          <div className="rounded-2xl p-3.5 purple-card-surface text-center space-y-1">
+            <Clock className="h-5 w-5 text-[#FBBF24] mx-auto" />
+            <div className="font-mono tabular-nums text-xl font-bold text-[#FBBF24]">
+              {totalReferrals - successfulReferrals}
+            </div>
+            <div className="text-[11px] text-[#C3B8DE] leading-tight">Pending</div>
           </div>
 
           <div className="rounded-2xl p-3.5 purple-card-surface text-center space-y-1">
             <CheckCircle2 className="h-5 w-5 text-[#34D399] mx-auto" />
-            <div className="font-mono tabular-nums text-xl font-bold text-white">
+            <div className="font-mono tabular-nums text-xl font-bold text-[#34D399]">
               {successfulReferrals}
             </div>
-            <div className="text-[11px] text-[#C3B8DE] leading-tight">Successful</div>
+            <div className="text-[11px] text-[#C3B8DE] leading-tight">Approved</div>
           </div>
 
           <div className="rounded-2xl p-3.5 purple-card-surface text-center space-y-1">
@@ -392,7 +407,7 @@ export const ReferralsScreen: React.FC<ReferralsScreenProps> = ({
       {/* Referral Reward History (Zero fake data) */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold text-[#FFE066]">Referral Reward History</h2>
+          <h2 className="text-base font-bold text-[#FFE066]">Your Invited Friends</h2>
           <span className="text-xs text-[#8E82AA] font-mono tabular-nums">
             {referrals.length} record{referrals.length === 1 ? '' : 's'}
           </span>
@@ -402,37 +417,94 @@ export const ReferralsScreen: React.FC<ReferralsScreenProps> = ({
           <EmptyState
             icon={<Users className="h-5 w-5" />}
             title="No referrals recorded yet"
-            description="Share your referral code or link. Real verified invites will appear here once synced."
+            description="Share your referral code or link. When a friend joins, their ID will show here as Pending until they complete 5 WB tasks."
             actionLabel="Share Invite Code"
             onAction={handleShare}
           />
         ) : (
           <div className="space-y-2.5">
-            {referrals.map((ref) => (
-              <div
-                key={ref.id}
-                className="flex items-center justify-between gap-3 px-4 py-3.5 rounded-2xl bg-[#1C103A]/90 border border-purple-400/25"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="h-10 w-10 rounded-full bg-[#3B1980] flex items-center justify-center text-sm font-bold text-[#FFE066] shrink-0">
-                    {ref.friendName.charAt(0).toUpperCase()}
+            {referrals.map((ref) => {
+              const isApproved = ref.status === 'qualified';
+              const done = Number(ref.wbTasksCompleted || 0);
+              const req = Number(ref.wbTasksRequired || 5);
+              const pct = isApproved ? 100 : Math.min(100, Math.round((done / req) * 100));
+              const friendIdDisplay =
+                ref.friendReferralCode || (ref.friendUid ? ref.friendUid.slice(0, 8) : '');
+              const bonusPreview = isApproved
+                ? Number(ref.rewardCoins || 0)
+                : Number(config.referralBonusCoins || ref.rewardCoins || 0);
+
+              return (
+                <div
+                  key={ref.id}
+                  className="px-4 py-3.5 rounded-2xl bg-[#1C103A]/90 border border-purple-400/25 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="h-10 w-10 rounded-full bg-[#3B1980] flex items-center justify-center text-sm font-bold text-[#FFE066] shrink-0">
+                        {ref.friendName.charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-white truncate">
+                          {ref.friendName}
+                        </div>
+                        {friendIdDisplay && (
+                          <div className="text-[11px] font-mono text-[#FFE066] truncate">
+                            Friend ID: {friendIdDisplay}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0 space-y-1">
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide ${
+                          isApproved
+                            ? 'bg-[#10B981]/20 text-[#34D399]'
+                            : 'bg-[#F59E0B]/20 text-[#FBBF24]'
+                        }`}
+                      >
+                        {isApproved ? 'Approved' : 'Pending'}
+                      </span>
+                      <div
+                        className={`font-mono tabular-nums text-xs font-bold ${
+                          isApproved ? 'text-[#34D399]' : 'text-[#C3B8DE]'
+                        }`}
+                      >
+                        {isApproved
+                          ? `+${formatCoins(bonusPreview)} Coins`
+                          : `Unlock +${formatCoins(bonusPreview)}`}
+                      </div>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-white truncate">{ref.friendName}</div>
-                    <div className="text-xs text-[#C3B8DE] capitalize">
-                      {ref.status === 'qualified' ? 'Verified' : 'Joined · pending verification'}
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-[#C3B8DE]">
+                        {isApproved
+                          ? '5/5 WB Tasks Completed · Reward Credited'
+                          : `WB Tasks Progress (${Math.min(done, req)}/${req})`}
+                      </span>
+                      <span
+                        className={`font-mono font-semibold ${
+                          isApproved ? 'text-[#34D399]' : 'text-[#FFE066]'
+                        }`}
+                      >
+                        {pct}%
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-[#0D061C] overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          isApproved ? 'bg-[#34D399]' : 'bg-[#F5B727]'
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
                     </div>
                   </div>
                 </div>
-                <div
-                  className={`font-mono tabular-nums text-sm font-bold shrink-0 ${
-                    ref.status === 'qualified' ? 'text-[#34D399]' : 'text-[#FBBF24]'
-                  }`}
-                >
-                  +{formatCoins(ref.rewardCoins)} Coins
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
